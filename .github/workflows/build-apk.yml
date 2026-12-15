@@ -32,6 +32,18 @@ jobs:
           npx cap add android || true
           npx cap sync android
 
+      - name: Apply Custom Decorated App Logo
+        run: |
+          sudo apt-get update && sudo apt-get install -y librsvg2-bin
+          declare -A sizes=( ["mipmap-mdpi"]=48 ["mipmap-hdpi"]=72 ["mipmap-xhdpi"]=96 ["mipmap-xxhdpi"]=144 ["mipmap-xxxhdpi"]=192 )
+          for dir in "${!sizes[@]}"; do
+            sz=${sizes[$dir]}
+            mkdir -p android/app/src/main/res/$dir
+            rsvg-convert -w $sz -h $sz www/logo.svg -o android/app/src/main/res/$dir/ic_launcher.png
+            rsvg-convert -w $sz -h $sz www/logo.svg -o android/app/src/main/res/$dir/ic_launcher_round.png
+          done
+          rm -rf android/app/src/main/res/mipmap-anydpi-v26
+
       - name: Build Debug APK
         run: |
           cd android
