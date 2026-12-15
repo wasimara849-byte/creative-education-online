@@ -2,7 +2,8 @@ name: Build & Publish Direct APK
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, master ]
+  workflow_dispatch:
 
 permissions:
   contents: write
