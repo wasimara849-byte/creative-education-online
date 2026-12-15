@@ -9,14 +9,13 @@
 </head>
 <body>
 
-  <!-- SCREEN 1: GOOGLE SIGN-IN & STUDENT REGISTRATION -->
+  <!-- SCREEN 1: GOOGLE SIGN-IN & REGISTRATION -->
   <section id="auth-screen" class="screen">
     <div class="auth-card">
       <img src="logo.svg" alt="Creative Education Online" class="auth-logo" />
       <h1>Creative Education Online</h1>
       <p class="subtitle">Interactive Live Classroom & Learning Portal</p>
 
-      <!-- Free Fire Style Google Sign-In -->
       <div id="google-login-step">
         <button type="button" id="google-signin-btn" class="btn-google full-width">
           <svg width="20" height="20" viewBox="0 0 48 48">
@@ -35,10 +34,10 @@
         </button>
       </div>
 
-      <!-- Mandatory Student Information (No Batch) -->
+      <!-- Mandatory Student Info (Name + Roll Number Only) -->
       <form id="student-info-form" class="hidden">
         <h3>Complete Your Profile</h3>
-        <p class="hint">Required so your name appears to the instructor.</p>
+        <p class="hint">Required so your name is visible to the teacher.</p>
 
         <div class="field">
           <label for="student-name">Full Name *</label>
@@ -55,13 +54,11 @@
     </div>
   </section>
 
-  <!-- GOOGLE ACCOUNT PICKER MODAL (FREE FIRE STYLE) -->
+  <!-- GOOGLE ACCOUNT PICKER MODAL -->
   <div id="google-picker-modal" class="modal hidden">
-    <div class="modal-card google-modal">
-      <div class="g-modal-head">
-        <strong>Choose an account</strong>
-        <p class="hint">to continue to Creative Education Online</p>
-      </div>
+    <div class="modal-card">
+      <strong>Choose an account</strong>
+      <p class="hint">to continue to Creative Education Online</p>
       <div id="saved-accounts-list" class="saved-accounts"></div>
       <div class="field" style="margin-top:10px;">
         <input type="email" id="new-gmail-input" placeholder="Enter Google Gmail (e.g. name@gmail.com)" />
@@ -73,7 +70,7 @@
     </div>
   </div>
 
-  <!-- MAIN APPLICATION SHELL -->
+  <!-- MAIN APPLICATION -->
   <div id="main-app" class="hidden">
 
     <!-- TOP BAR -->
@@ -90,9 +87,27 @@
       </div>
     </header>
 
-    <!-- HOME VIEW: RECORDED LECTURES -->
+    <!-- HOME VIEW: PRIME VIDEO STYLE LIVE HERO + RECORDED LECTURES -->
     <main id="home-view" class="view active">
       <div class="container">
+
+        <!-- PRIME VIDEO STYLE LIVE HERO BANNER (SHOWN WHEN TEACHER IS LIVE) -->
+        <div id="prime-live-banner" class="prime-hero hidden">
+          <div class="prime-hero-overlay">
+            <div class="prime-badges">
+              <span class="prime-live-tag"><span class="pulse-dot"></span> LIVE NOW</span>
+              <span class="prime-sub-tag">Creative Education Prime Live</span>
+            </div>
+            <h2 id="prime-live-title" class="prime-title">Sony Mam Live</h2>
+            <p id="prime-live-subtitle" class="prime-desc">Interactive Live Class is streaming now. Tap below to enter classroom.</p>
+            <div class="prime-actions">
+              <button type="button" id="join-prime-live-btn" class="btn-prime-watch">
+                ▶ Watch Live Now
+              </button>
+            </div>
+          </div>
+        </div>
+
         <div class="section-head">
           <h2>Recorded Lectures</h2>
           <div class="tabs" id="subject-tabs">
@@ -106,35 +121,56 @@
       </div>
     </main>
 
-    <!-- LIVE CLASSROOM VIEW (EASY TO USE + RESPONSIVE FOR BOARD/TAB/LAPTOP) -->
+    <!-- LIVE CLASSROOM VIEW -->
     <main id="live-view" class="view">
       <div class="container">
         <div class="live-bar">
           <div class="live-status">
             <span class="live-pill">LIVE</span>
-            <span id="live-role-badge" class="role-label">Student View</span>
+            <span id="live-session-heading" class="role-label">Live Classroom</span>
           </div>
-          <button type="button" id="end-live-btn" class="btn-danger-sm">End & Publish</button>
+          <button type="button" id="end-live-btn" class="btn-danger-sm">Exit / End</button>
         </div>
 
         <div class="live-workspace">
-          <!-- LEFT / TOP: SMART BOARD -->
+          <!-- LEFT / TOP: SMART BOARD & GESTURE STREAM -->
           <div class="board-section">
+            <!-- Student Remote Live Video Stream (Gesture Enabled) -->
+            <div id="student-live-stream-box" class="gesture-player hidden" style="margin-bottom:12px;">
+              <video id="remote-live-video" autoplay playsinline></video>
+              <div class="gesture-hud hidden"></div>
+              <div class="speed-pill hidden">⚡ 2x Speed</div>
+              <div class="player-bar">
+                <span class="player-hint">Hold: 2x • Left: Brightness • Right: Volume</span>
+                <div class="player-btns">
+                  <select class="quality-select" aria-label="Video Quality">
+                    <option value="Auto">Auto</option>
+                    <option value="1080p">1080p</option>
+                    <option value="720p" selected>720p</option>
+                    <option value="480p">480p</option>
+                    <option value="360p">360p</option>
+                  </select>
+                  <button type="button" class="fs-toggle-btn">Full Screen</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Interactive Smart Board -->
             <div class="board-wrap">
               <canvas id="whiteboard" width="800" height="450"></canvas>
               <div id="board-tools" class="board-tools hidden">
                 <div class="pen-colors">
-                  <button type="button" class="swatch active" data-color="#0a0a0a" style="background:#0a0a0a;" title="Black Pen"></button>
-                  <button type="button" class="swatch" data-color="#0055ff" style="background:#0055ff;" title="Blue Pen"></button>
-                  <button type="button" class="swatch" data-color="#e60023" style="background:#e60023;" title="Red Pen"></button>
-                  <button type="button" class="swatch" data-color="#008a3e" style="background:#008a3e;" title="Green Pen"></button>
+                  <button type="button" class="swatch active" data-color="#0a0a0a" style="background:#0a0a0a;" title="Black"></button>
+                  <button type="button" class="swatch" data-color="#0055ff" style="background:#0055ff;" title="Blue"></button>
+                  <button type="button" class="swatch" data-color="#e60023" style="background:#e60023;" title="Red"></button>
+                  <button type="button" class="swatch" data-color="#008a3e" style="background:#008a3e;" title="Green"></button>
                   <button type="button" id="eraser-btn" class="btn-ghost-sm">Eraser</button>
                 </div>
                 <button type="button" id="clear-board-btn" class="btn-ghost-sm">Clear Board</button>
               </div>
             </div>
 
-            <!-- Easy Teacher Action Bar -->
+            <!-- Easy Teacher Controls -->
             <div id="teacher-controls" class="control-grid hidden">
               <button type="button" id="btn-2nd-cam">2nd Phone Cam</button>
               <button type="button" id="btn-open-poll">Create Poll</button>
@@ -143,15 +179,17 @@
             </div>
           </div>
 
-          <!-- RIGHT / BOTTOM: POLLS, STUDENT CAMS & LIVE CHAT -->
+          <!-- RIGHT / BOTTOM: STUDENT CAMS, POLLS & CHAT -->
           <div class="side-section">
-            <!-- Student Cameras Panel (Teacher Controlled) -->
+            <!-- Student Cameras Panel (Shows "None" when no students online) -->
             <div id="student-cams-panel" class="card-box hidden">
               <div class="poll-head">
                 <strong>Student Camera Control</strong>
                 <button type="button" id="close-student-cams" class="btn-ghost-sm">Close</button>
               </div>
-              <div id="student-cams-list" class="student-cam-list"></div>
+              <div id="student-cams-list" class="student-cam-list">
+                <div class="empty-cam-state">None</div>
+              </div>
             </div>
 
             <!-- Active Custom Poll -->
@@ -163,7 +201,7 @@
               <div id="poll-options" class="poll-options"></div>
             </div>
 
-            <!-- Top-X Fastest Responders Leaderboard -->
+            <!-- Top-X Fastest Responders -->
             <div id="leaderboard-box" class="card-box hidden">
               <h4>Top Fastest Responders</h4>
               <ol id="leaderboard-list"></ol>
@@ -174,7 +212,7 @@
               <div class="chat-head">Live Class Chat</div>
               <div id="chat-messages" class="chat-messages"></div>
               <form id="chat-form" class="chat-form">
-                <input type="text" id="chat-input" placeholder="Type a message..." required />
+                <input type="text" id="chat-input" placeholder="Send a message..." required />
                 <button type="submit" class="btn-primary">Send</button>
               </form>
             </div>
@@ -193,7 +231,7 @@
       <button type="button" id="show-cam-btn" class="show-cam-pill hidden">Show Teacher Cam</button>
     </main>
 
-    <!-- PROFILE VIEW (NO BATCH) -->
+    <!-- PROFILE VIEW -->
     <main id="profile-view" class="view">
       <div class="container">
         <div class="profile-card">
@@ -202,7 +240,7 @@
           <p id="profile-email" class="muted">student@gmail.com</p>
           <div class="meta-list">
             <div class="meta-row"><span>Roll Number</span><strong id="profile-roll">-</strong></div>
-            <div class="meta-row"><span>Login Status</span><strong>Multi-Device Active</strong></div>
+            <div class="meta-row"><span>Device Access</span><strong>Unlimited Multi-Device</strong></div>
           </div>
           <button type="button" id="logout-btn" class="btn-outline full-width" style="margin-top:20px;">Sign Out</button>
         </div>
@@ -223,10 +261,10 @@
           </div>
           <div class="setting-row">
             <div>
-              <strong>Multi-Device Compatibility</strong>
-              <p class="muted-sm">Optimized for Mobile, Tablet, iPad, TV & Mac</p>
+              <strong>Gesture Video Player</strong>
+              <p class="muted-sm">2x Hold, Swipe Brightness/Volume, Full/Half Screen</p>
             </div>
-            <span class="status-tag">Enabled</span>
+            <span class="status-tag">Active</span>
           </div>
         </div>
       </div>
@@ -255,12 +293,25 @@
   <div id="password-modal" class="modal hidden">
     <div class="modal-card">
       <h3>Teacher Verification</h3>
-      <p class="hint">Enter password to access teacher controls.</p>
+      <p class="hint">Enter teacher password to continue.</p>
       <input type="password" id="teacher-pass-input" placeholder="Enter password" />
       <p id="pass-error" class="error-msg hidden">Incorrect password. Try again.</p>
       <div class="modal-actions">
         <button type="button" id="cancel-pass-btn" class="btn-outline">Cancel</button>
         <button type="button" id="verify-pass-btn" class="btn-primary">Verify</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: LIVE BANNER TITLE SETUP (PRIME VIDEO STYLE) -->
+  <div id="live-title-modal" class="modal hidden">
+    <div class="modal-card">
+      <h3>Start Live Broadcast</h3>
+      <p class="hint">Enter the headline shown on every student's Home Screen:</p>
+      <input type="text" id="custom-live-title-input" value="Sony Mam Live" placeholder="e.g. Sony Mam Live - Chapter 1" required />
+      <div class="modal-actions">
+        <button type="button" id="cancel-live-title-btn" class="btn-outline">Cancel</button>
+        <button type="button" id="confirm-go-live-btn" class="btn-primary">Go Live Now</button>
       </div>
     </div>
   </div>
@@ -287,7 +338,7 @@
   <div id="poll-modal" class="modal hidden">
     <div class="modal-card">
       <h3>Create Custom Poll</h3>
-      <input type="text" id="poll-q" placeholder="Enter your question" />
+      <input type="text" id="poll-q" placeholder="Enter question" />
       <input type="text" id="poll-a" placeholder="Option A" />
       <input type="text" id="poll-b" placeholder="Option B" />
       <input type="text" id="poll-c" placeholder="Option C" />
@@ -311,7 +362,7 @@
     <div class="modal-card">
       <h3>2nd Mobile Camera Link</h3>
       <div id="host-pair-section">
-        <p class="hint">Open this app on your 2nd mobile, tap <strong>Link 2nd Phone as Teacher Camera</strong>, and enter this code:</p>
+        <p class="hint">Open this app on your 2nd phone, tap <strong>Link 2nd Phone as Teacher Camera</strong>, and enter this code:</p>
         <div class="pair-code-box" id="host-pair-code">----</div>
         <p class="hint" id="host-pair-status">Waiting for 2nd phone to connect...</p>
       </div>
