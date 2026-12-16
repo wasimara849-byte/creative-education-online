@@ -32,33 +32,41 @@ let activeRoomId = null;
 let watchingLiveMode = false;
 let discoveredLives = {};
 let remoteVideoCatalog = [];
+let studentViewMode = "both"; // "both" | "board" | "cam"
 
-// Picker Values (Replaces all <select> tags)
+// Picker Values
 let uploadSubjectVal = "Mathematics";
 let pollCorrectVal = 0;
 let baseSpeed = 1.0;
 let currentQualityVal = "720p";
+let currentAspectVal = "16:9";
 
-// Smart Board Pro State
+// Smart Board Pro State (Image Import + 30 Shapes + 18 Presets + Photo-Editor Vertex/Corner Resize)
 let penColor = "#0a0a0a";
 let toolMode = "pen";
 let boardBg = "white";
 let boardPages = [[]];
 let redoPages = [[]];
 let currentPageIdx = 0;
+let selectedItemIdx = -1;
+const loadedBoardImageCache = {};
 
-// Live Stream, Recording & WebRTC Calls
+// Live Stream, 24h Recording & Dual WebRTC Streams (Board Stream + Cam Stream)
 let liveStream = null;
+let boardCaptureStream = null;
 let mediaRecorder = null;
 let recordedChunks = [];
 let recStartTime = 0;
+let uptimeTimer = null;
 let mainPeer = null;
 let catalogPeer = null;
 let studentDataConnections = [];
-let activeStudentMediaCalls = [];
+let activeStudentCamCalls = [];
+let activeStudentBoardCalls = [];
 let hostPairCode = null;
 let connectedStudents = [];
 let raisedHands = [];
+let boardHeartbeatTimer = null;
 
 // Poll State
 let pollStartTime = 0;
@@ -69,7 +77,7 @@ let currentPoll = null;
 let db = null;
 function initDB() {
   return new Promise((resolve) => {
-    const req = indexedDB.open("CEO_VideosDB_v5", 1);
+    const req = indexedDB.open("CEO_VideosDB_v7", 1);
     req.onupgradeneeded = (e) => {
       const database = e.target.result;
       if (!database.objectStoreNames.contains("videos")) {
@@ -141,9 +149,6 @@ document.addEventListener("DOMContentLoaded", async () => {
   renderStudentCamsList();
 });
 
-// =========================================================================
-// PASSWORD-STYLE CUSTOM OPTION PICKER (NO NATIVE ANDROID DROPDOWNS)
-// =========================================================================
 function openCustomPicker(title, hint, options, currentVal, onSelect) {
   document.getElementById("picker-modal-title").textContent = title;
   document.getElementById("picker-modal-hint").textContent = hint;
@@ -245,14 +250,12 @@ function bindAllEvents() {
     location.reload();
   });
 
-  // Gesture Video Player Toggle
   document.getElementById("gesture-toggle-row").addEventListener("click", () => {
     gestureEnabled = !gestureEnabled;
     localStorage.setItem("ceo_gesture_enabled", String(gestureEnabled));
     updateGestureUI(true);
   });
 
-  // Change Teacher Password
   document.getElementById("change-pass-row").addEventListener("click", () => openModal("change-pass-modal"));
   document.getElementById("cancel-chg-pass-btn").addEventListener("click", () => closeModal("change-pass-modal"));
   document.getElementById("save-chg-pass-btn").addEventListener("click", () => {
@@ -266,7 +269,6 @@ function bindAllEvents() {
     alert("Teacher password updated.");
   });
 
-  // Subject Tabs
   document.querySelectorAll("#subject-tabs .tab").forEach(btn => {
     btn.addEventListener("click", () => {
       document.querySelectorAll("#subject-tabs .tab").forEach(t => t.classList.remove("active"));
@@ -304,7 +306,6 @@ function bindAllEvents() {
     }
   });
 
-  // Thumbnail Previews
   document.getElementById("live-thumb-input").addEventListener("change", async (e) => {
     const url = await fileToDataURL(e.target.files[0]);
     const prev = document.getElementById("live-thumb-preview");
@@ -319,7 +320,6 @@ function bindAllEvents() {
     else { prev.classList.add("hidden"); }
   });
 
-  // Go Live Start Modal
   document.getElementById("cancel-live-title-btn").addEventListener("click", () => closeModal("live-title-modal"));
   document.getElementById("confirm-go-live-btn").addEventListener("click", async () => {
     const titleVal = document.getElementById("custom-live-title-input").value.trim();
@@ -330,7 +330,6 @@ function bindAllEvents() {
     startTeacherLiveBroadcast(currentLiveTitle, currentLiveThumb);
   });
 
-  // Custom Picker for Upload Subject
   document.getElementById("btn-pick-upload-subject").addEventListener("click", () => {
     openCustomPicker(
       "Select Lecture Subject",
@@ -348,7 +347,6 @@ function bindAllEvents() {
     );
   });
 
-  // Upload Video Modal
   document.getElementById("cancel-upload-btn").addEventListener("click", () => closeModal("upload-modal"));
   document.getElementById("confirm-upload-btn").addEventListener("click", async () => {
     const title = document.getElementById("vid-title").value.trim();
@@ -380,7 +378,7 @@ function bindAllEvents() {
     renderVideos(currentFilter);
   });
 
-  // End Stream (Yes / No Confirmation)
+  // End Stream
   document.getElementById("end-stream-btn").addEventListener("click", () => openModal("end-stream-modal"));
   document.getElementById("cancel-end-no-btn").addEventListener("click", () => closeModal("end-stream-modal"));
   document.getElementById("confirm-end-yes-btn").addEventListener("click", () => {
@@ -404,6 +402,16 @@ function bindAllEvents() {
     document.getElementById("student-show-cam-pill").classList.add("hidden");
     exitDistractionFreeView();
     discoverAllLiveRoomsAndCatalog();
+  });
+
+  // Teacher Student View Mode Switcher (Board + Cam / Only Board / Only Cam)
+  document.querySelectorAll(".vm-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".vm-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      studentViewMode = btn.getAttribute("data-vmode");
+      broadcastToStudents({ type: "VIEW_MODE", mode: studentViewMode });
+    });
   });
 
   // Teacher Floating Cam On/Off & Hide/Show
@@ -444,38 +452,133 @@ function bindAllEvents() {
     pill.classList.toggle("hidden", isHidden);
   });
 
-  // Smart Board Swatches & Custom Password-Style Pickers
+  // Smart Board Swatches, Adjust/Resize Mode, Image Import, All 30 Shapes & 18 Presets
   document.querySelectorAll(".swatch").forEach(sw => {
     sw.addEventListener("click", () => {
       document.querySelectorAll(".swatch").forEach(s => s.classList.remove("active"));
       sw.classList.add("active");
       penColor = sw.getAttribute("data-color");
-      if (toolMode === "eraser") {
-        toolMode = "pen";
-        document.getElementById("btn-pick-tool").textContent = "Tool: Pen ▾";
+      if (selectedItemIdx >= 0 && boardPages[currentPageIdx][selectedItemIdx]) {
+        const sel = boardPages[currentPageIdx][selectedItemIdx];
+        if (sel.color) sel.color = penColor;
+        redrawSmartBoard();
+        syncBoardStateToStudents();
+      } else if (toolMode === "eraser") {
+        setBoardTool("pen", "Tool: Pen ▾");
       }
     });
+  });
+
+  document.getElementById("btn-select-resize").addEventListener("click", () => {
+    setBoardTool("select", "Tool: Adjust ▾");
+  });
+
+  // Image Import onto Smart Board
+  document.getElementById("btn-import-board-img").addEventListener("click", () => {
+    document.getElementById("board-image-input").click();
+  });
+  document.getElementById("board-image-input").addEventListener("change", async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const dataUrl = await fileToDataURL(file);
+    if (!dataUrl) return;
+
+    const img = new Image();
+    img.onload = () => {
+      loadedBoardImageCache[dataUrl] = img;
+      const ratio = img.width / (img.height || 1);
+      const boxH = 340;
+      const boxW = Math.min(760, Math.max(180, boxH * ratio));
+      const x1 = (1280 - boxW) / 2;
+      const y1 = (720 - boxH) / 2;
+
+      const items = boardPages[currentPageIdx];
+      items.push({
+        kind: "image",
+        src: dataUrl,
+        x1, y1,
+        x2: x1 + boxW,
+        y2: y1 + boxH
+      });
+      selectedItemIdx = items.length - 1;
+      setBoardTool("select", "Tool: Adjust ▾");
+      updateDeleteBtnVisibility();
+      redrawSmartBoard();
+      syncBoardStateToStudents();
+    };
+    img.src = dataUrl;
+    e.target.value = "";
+  });
+
+  document.getElementById("btn-delete-selected").addEventListener("click", () => {
+    if (selectedItemIdx >= 0) {
+      boardPages[currentPageIdx].splice(selectedItemIdx, 1);
+      selectedItemIdx = -1;
+      updateDeleteBtnVisibility();
+      redrawSmartBoard();
+      syncBoardStateToStudents();
+    }
   });
 
   document.getElementById("btn-pick-tool").addEventListener("click", () => {
     openCustomPicker(
       "Select Smart Board Tool",
-      "Choose a pen, laser pointer, shape, or eraser:",
+      "Choose drawing tool or photo-editor corner adjust mode:",
       [
         { value: "pen", label: "Pen (Freehand)" },
         { value: "highlighter", label: "Highlighter Marker" },
         { value: "laser", label: "Laser Pointer" },
-        { value: "line", label: "Shape: Straight Line" },
-        { value: "arrow", label: "Shape: Arrow" },
-        { value: "rect", label: "Shape: Rectangle" },
-        { value: "circle", label: "Shape: Circle" },
-        { value: "triangle", label: "Shape: Triangle" },
+        { value: "select", label: "Adjust / Corner & Point Resize" },
         { value: "eraser", label: "Eraser" }
       ],
       toolMode,
       (val, label) => {
-        toolMode = val;
-        document.getElementById("btn-pick-tool").textContent = `${label.split(" ")[0]} ▾`;
+        setBoardTool(val, `${label.split(" ")[0]} ▾`);
+      }
+    );
+  });
+
+  document.getElementById("btn-pick-shapes").addEventListener("click", () => {
+    openCustomPicker(
+      "All Shapes (30 Shapes)",
+      "Draw any shape, then drag any corner, edge, or endpoint to adjust:",
+      [
+        { value: "line", label: "1. Straight Line (2-Point Adjustable)" },
+        { value: "dashed", label: "2. Dashed Line (2-Point Adjustable)" },
+        { value: "arrow", label: "3. Single Arrow (2-Point Adjustable)" },
+        { value: "double_arrow", label: "4. Double-Headed Arrow" },
+        { value: "curved_arrow", label: "5. Curved Arc Arrow" },
+        { value: "rect", label: "6. Rectangle" },
+        { value: "round_rect", label: "7. Rounded Rectangle" },
+        { value: "square", label: "8. Square" },
+        { value: "circle", label: "9. Circle" },
+        { value: "oval", label: "10. Oval / Ellipse" },
+        { value: "semicircle", label: "11. Semi-Circle" },
+        { value: "triangle", label: "12. Equilateral Triangle" },
+        { value: "right_triangle", label: "13. Right-Angle Triangle" },
+        { value: "diamond", label: "14. Diamond / Rhombus" },
+        { value: "parallelogram", label: "15. Parallelogram" },
+        { value: "trapezium", label: "16. Trapezium" },
+        { value: "pentagon", label: "17. Pentagon (5 Sides)" },
+        { value: "hexagon", label: "18. Hexagon (6 Sides)" },
+        { value: "heptagon", label: "19. Heptagon (7 Sides)" },
+        { value: "octagon", label: "20. Octagon (8 Sides)" },
+        { value: "star", label: "21. 5-Point Star" },
+        { value: "heart", label: "22. Heart" },
+        { value: "cross", label: "23. Plus / Cross" },
+        { value: "cube", label: "24. 3D Cube" },
+        { value: "cylinder", label: "25. 3D Cylinder" },
+        { value: "cone", label: "26. 3D Cone" },
+        { value: "sphere", label: "27. 3D Sphere" },
+        { value: "pyramid", label: "28. 3D Pyramid" },
+        { value: "parabola", label: "29. Parabola Curve" },
+        { value: "wave", label: "30. Sine Wave" }
+      ],
+      toolMode,
+      (val, label) => {
+        setBoardTool(val, "Tool: Shape ▾");
+        const cleanName = label.replace(/^\d+\.\s*/, "").split(" ")[0];
+        document.getElementById("btn-pick-shapes").textContent = `${cleanName} ▾`;
       }
     );
   });
@@ -483,7 +586,7 @@ function bindAllEvents() {
   document.getElementById("btn-pick-bg").addEventListener("click", () => {
     openCustomPicker(
       "Select Board Color",
-      "Choose the background color and grid style:",
+      "Choose background color and grid style:",
       [
         { value: "white", label: "Board Color: White" },
         { value: "black", label: "Board Color: Black" },
@@ -503,13 +606,27 @@ function bindAllEvents() {
 
   document.getElementById("btn-pick-preset").addEventListener("click", () => {
     openCustomPicker(
-      "Insert Diagram Preset",
-      "Add a ready-made math or science diagram:",
+      "Insert Diagram Preset (18 Presets)",
+      "Add a preset, then drag any of its 8 handles to stretch, shrink, or move:",
       [
-        { value: "axis", label: "X-Y Coordinate Axis" },
-        { value: "venn", label: "Venn Diagram" },
-        { value: "table", label: "2-Column Comparison Table" },
-        { value: "geo", label: "Geometry Triangle + Circle" }
+        { value: "axis", label: "1. X-Y Coordinate Graph (4 Quadrants)" },
+        { value: "axis_pos", label: "2. +X / +Y First Quadrant Graph" },
+        { value: "number_line", label: "3. Number Line (-5 to +5)" },
+        { value: "venn2", label: "4. 2-Circle Venn Diagram" },
+        { value: "venn3", label: "5. 3-Circle Venn Diagram" },
+        { value: "table2", label: "6. 2-Column Comparison Table" },
+        { value: "table3", label: "7. 3-Column Structured Table" },
+        { value: "geo_all", label: "8. Geometry Pack (Triangle + Circle + Cube)" },
+        { value: "pythagoras", label: "9. Pythagoras Right-Triangle Theorem" },
+        { value: "circle_parts", label: "10. Circle Radius, Diameter & Chord" },
+        { value: "ray_concave", label: "11. Optics Ray Diagram (Concave Mirror)" },
+        { value: "circuit", label: "12. Physics Electric Circuit" },
+        { value: "pulley", label: "13. Physics Pulley & Mass System" },
+        { value: "atom", label: "14. Bohr Atomic Orbits Model" },
+        { value: "dna", label: "15. Biology Double-Helix Wave" },
+        { value: "benzene", label: "16. Chemistry Benzene Ring" },
+        { value: "flowchart", label: "17. 3-Step Vertical Flowchart" },
+        { value: "mindmap", label: "18. Central Hub Mind-Map" }
       ],
       "",
       (val) => {
@@ -522,6 +639,8 @@ function bindAllEvents() {
     const list = boardPages[currentPageIdx];
     if (list.length > 0) {
       redoPages[currentPageIdx].push(list.pop());
+      selectedItemIdx = -1;
+      updateDeleteBtnVisibility();
       redrawSmartBoard();
       syncBoardStateToStudents();
     }
@@ -539,6 +658,8 @@ function bindAllEvents() {
   document.getElementById("btn-prev-page").addEventListener("click", () => {
     if (currentPageIdx > 0) {
       currentPageIdx--;
+      selectedItemIdx = -1;
+      updateDeleteBtnVisibility();
       updatePageIndicator();
       redrawSmartBoard();
       syncBoardStateToStudents();
@@ -551,22 +672,31 @@ function bindAllEvents() {
       boardPages[currentPageIdx] = [];
       redoPages[currentPageIdx] = [];
     }
+    selectedItemIdx = -1;
+    updateDeleteBtnVisibility();
     updatePageIndicator();
     redrawSmartBoard();
     syncBoardStateToStudents();
   });
 
   document.getElementById("btn-export-board").addEventListener("click", () => {
+    const prevSel = selectedItemIdx;
+    selectedItemIdx = -1;
+    redrawSmartBoard();
     const canvas = document.getElementById("whiteboard");
     const link = document.createElement("a");
     link.download = `SmartBoard_Page_${currentPageIdx + 1}.png`;
     link.href = canvas.toDataURL("image/png");
     link.click();
+    selectedItemIdx = prevSel;
+    redrawSmartBoard();
   });
 
   document.getElementById("clear-board-btn").addEventListener("click", () => {
     boardPages[currentPageIdx] = [];
     redoPages[currentPageIdx] = [];
+    selectedItemIdx = -1;
+    updateDeleteBtnVisibility();
     redrawSmartBoard();
     syncBoardStateToStudents();
   });
@@ -605,7 +735,6 @@ function bindAllEvents() {
     broadcastToStudents({ type: "CHAT_LOCK", locked: chatLocked });
   });
 
-  // Poll Correct Answer Picker
   document.getElementById("btn-pick-poll-correct").addEventListener("click", () => {
     openCustomPicker(
       "Select Correct Answer",
@@ -657,15 +786,11 @@ function bindAllEvents() {
     document.getElementById("s-chat-input").focus();
   });
 
-  // 2nd Phone Cam Modal
   document.getElementById("close-pair-modal-btn").addEventListener("click", () => closeModal("cam-pair-modal"));
   document.getElementById("start-remote-cam-btn").addEventListener("click", connectAsSecondPhoneCamera);
-
-  // Poll Modal
   document.getElementById("cancel-poll-btn").addEventListener("click", () => closeModal("poll-modal"));
   document.getElementById("launch-poll-btn").addEventListener("click", launchPoll);
 
-  // Live Chat Forms
   document.getElementById("t-chat-form").addEventListener("submit", (e) => {
     e.preventDefault();
     const input = document.getElementById("t-chat-input");
@@ -692,10 +817,24 @@ function bindAllEvents() {
     input.value = "";
   });
 
-  // WhatsApp Support (Hidden Number)
   document.getElementById("contact-wa-row").addEventListener("click", () => {
     window.open("https://wa.me/917491918401", "_blank");
   });
+}
+
+function setBoardTool(mode, btnLabel) {
+  toolMode = mode;
+  document.getElementById("btn-pick-tool").textContent = btnLabel;
+  document.getElementById("btn-select-resize").classList.toggle("active-tool", mode === "select");
+  if (mode !== "select") {
+    selectedItemIdx = -1;
+    updateDeleteBtnVisibility();
+    redrawSmartBoard();
+  }
+}
+
+function updateDeleteBtnVisibility() {
+  document.getElementById("btn-delete-selected").classList.toggle("hidden", selectedItemIdx < 0);
 }
 
 function openGooglePicker() {
@@ -768,7 +907,6 @@ function closeModal(id) {
   document.getElementById(id).classList.add("hidden");
 }
 
-// Hardware 16:9 Landscape Rotation Helper
 function setNativeLandscape(enable) {
   if (window.NativeScreen && typeof window.NativeScreen.setLandscape === "function") {
     window.NativeScreen.setLandscape(Boolean(enable));
@@ -781,14 +919,13 @@ function setNativeLandscape(enable) {
 }
 
 // =========================================================================
-// MULTI-SLOT LIVE ROOMS + CROSS-PHONE RECORDED LECTURES SYNC
+// MULTI-SLOT LIVE ROOMS + CROSS-PHONE CATALOG
 // =========================================================================
 function claimFreeLiveSlot() {
   return new Promise((resolve) => {
     let idx = 0;
     function tryNext() {
       if (idx >= LIVE_SLOTS.length) {
-        // Fallback unique slot if all 5 busy
         resolve(new Peer("ceo-live-custom-" + Math.floor(100 + Math.random() * 900), PEER_CONFIG));
         return;
       }
@@ -804,7 +941,6 @@ function claimFreeLiveSlot() {
   });
 }
 
-// Share local recorded videos with other phones automatically
 function startCatalogHostNode() {
   if (typeof Peer === "undefined" || catalogPeer) return;
   catalogPeer = new Peer("ceo-catalog-host", PEER_CONFIG);
@@ -842,10 +978,7 @@ function startCatalogHostNode() {
       }
     });
   });
-  catalogPeer.on("error", () => {
-    // Another device already holds catalog host; students will read from it
-    catalogPeer = null;
-  });
+  catalogPeer.on("error", () => { catalogPeer = null; });
 }
 
 function discoverAllLiveRoomsAndCatalog() {
@@ -855,7 +988,6 @@ function discoverAllLiveRoomsAndCatalog() {
 
   const probe = new Peer(PEER_CONFIG);
   probe.on("open", () => {
-    // 1. Probe all 5 Live Slots for Multiple Live Streams
     LIVE_SLOTS.forEach(slotId => {
       if (slotId === activeRoomId) return;
       const conn = probe.connect(slotId);
@@ -873,7 +1005,6 @@ function discoverAllLiveRoomsAndCatalog() {
       });
     });
 
-    // 2. Fetch Recorded Lectures Catalog from Host Phone
     const catConn = probe.connect("ceo-catalog-host");
     catConn.on("open", () => catConn.send({ type: "GET_CATALOG" }));
     catConn.on("data", (data) => {
@@ -928,16 +1059,35 @@ window.joinSpecificLiveRoom = function(roomId) {
   joinLiveAsStudent(roomId);
 };
 
-// TEACHER LIVE BROADCAST (CLEAR VOICE + BALANCED VIDEO)
+// =========================================================================
+// TEACHER LIVE BROADCAST (STREAMS BOTH SMART BOARD VIDEO + TEACHER CAM)
+// =========================================================================
+function startUptimeCounter() {
+  clearInterval(uptimeTimer);
+  const start = Date.now();
+  const badge = document.getElementById("live-uptime-badge");
+  uptimeTimer = setInterval(() => {
+    const elapsedSec = Math.floor((Date.now() - start) / 1000);
+    const hrs = String(Math.floor(elapsedSec / 3600)).padStart(2, "0");
+    const mins = String(Math.floor((elapsedSec % 3600) / 60)).padStart(2, "0");
+    const secs = String(elapsedSec % 60).padStart(2, "0");
+    if (badge) badge.textContent = `${hrs}:${mins}:${secs}`;
+  }, 1000);
+}
+
 async function startTeacherLiveBroadcast(liveTitle, thumbUrl) {
   isTeacher = true;
+  studentViewMode = "both";
   connectedStudents = [];
   raisedHands = [];
-  activeStudentMediaCalls = [];
+  activeStudentCamCalls = [];
+  activeStudentBoardCalls = [];
   studentDataConnections = [];
   boardPages = [[]];
   redoPages = [[]];
   currentPageIdx = 0;
+  selectedItemIdx = -1;
+  updateDeleteBtnVisibility();
   updatePageIndicator();
   redrawSmartBoard();
   renderStudentCamsList();
@@ -945,11 +1095,22 @@ async function startTeacherLiveBroadcast(liveTitle, thumbUrl) {
 
   enterDistractionFreeView("teacher-live-view");
   document.getElementById("teacher-live-heading").textContent = liveTitle;
+  startUptimeCounter();
+
+  // Capture Smart Board Canvas as a real-time 30fps Video Stream for Students!
+  const boardCanvas = document.getElementById("whiteboard");
+  if (boardCanvas && boardCanvas.captureStream) {
+    try {
+      boardCaptureStream = boardCanvas.captureStream(30);
+    } catch (_) {
+      boardCaptureStream = null;
+    }
+  }
 
   if (navigator.mediaDevices) {
     try {
       liveStream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 20, max: 24 } },
+        video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 24 } },
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, sampleRate: 48000, channelCount: 1 }
       });
       const tVid = document.getElementById("teacher-video");
@@ -975,6 +1136,13 @@ async function startTeacherLiveBroadcast(liveTitle, thumbUrl) {
     };
     renderLiveBannersStack();
 
+    clearInterval(boardHeartbeatTimer);
+    boardHeartbeatTimer = setInterval(() => {
+      if (isTeacher && studentDataConnections.length > 0) {
+        syncBoardStateToStudents();
+      }
+    }, 1500);
+
     mainPeer.on("connection", (conn) => {
       studentDataConnections.push(conn);
       conn.on("data", (data) => {
@@ -987,10 +1155,18 @@ async function startTeacherLiveBroadcast(liveTitle, thumbUrl) {
             appendChatMessage("System", `${data.name} (${data.roll}) joined the stream.`, true);
           }
           conn.send({ type: "LIVE_STATUS", live: true, title: currentLiveTitle, teacher: currentUser.name, thumb: currentLiveThumb });
-          conn.send({ type: "FULL_BOARD_SYNC", bg: boardBg, items: boardPages[currentPageIdx] });
+          conn.send({ type: "VIEW_MODE", mode: studentViewMode });
+          conn.send({ type: "FULL_BOARD_SYNC", bg: boardBg, items: getCleanBoardItems() });
+
+          // Call 1: Send Teacher Camera + Audio
           if (liveStream) {
-            const mediaCall = mainPeer.call(data.peerId, liveStream);
-            if (mediaCall) activeStudentMediaCalls.push(mediaCall);
+            const camCall = mainPeer.call(data.peerId, liveStream, { metadata: { streamKind: "cam" } });
+            if (camCall) activeStudentCamCalls.push(camCall);
+          }
+          // Call 2: Send Live Smart Board Video Stream
+          if (boardCaptureStream) {
+            const boardCall = mainPeer.call(data.peerId, boardCaptureStream, { metadata: { streamKind: "board" } });
+            if (boardCall) activeStudentBoardCalls.push(boardCall);
           }
         } else if (data.type === "CHAT") {
           appendChatMessage(data.sender, data.text, false);
@@ -1011,6 +1187,10 @@ async function startTeacherLiveBroadcast(liveTitle, thumbUrl) {
   }
 }
 
+function getCleanBoardItems() {
+  return JSON.parse(JSON.stringify(boardPages[currentPageIdx] || []));
+}
+
 function broadcastToStudents(payload) {
   studentDataConnections.forEach(c => {
     if (c.open) c.send(payload);
@@ -1021,17 +1201,57 @@ function syncBoardStateToStudents() {
   broadcastToStudents({
     type: "FULL_BOARD_SYNC",
     bg: boardBg,
-    items: boardPages[currentPageIdx]
+    items: getCleanBoardItems()
   });
 }
 
-// STUDENT YOUTUBE WATCH PAGE (LIVE MODE)
+// =========================================================================
+// STUDENT LIVE WATCH VIEW (SMART BOARD MAIN SCREEN + TECHNO GAMERZ CAM)
+// =========================================================================
+function applyStudentViewMode(mode) {
+  studentViewMode = mode;
+  const liveStage = document.getElementById("yt-live-stage");
+  const fullCamVid = document.getElementById("yt-teacher-full-video");
+  const floatingCam = document.getElementById("student-floating-cam");
+  const showCamPill = document.getElementById("student-show-cam-pill");
+
+  if (mode === "board") {
+    liveStage.classList.remove("hidden");
+    fullCamVid.classList.add("hidden");
+    floatingCam.classList.add("hidden");
+    showCamPill.classList.add("hidden");
+  } else if (mode === "cam") {
+    liveStage.classList.add("hidden");
+    fullCamVid.classList.remove("hidden");
+    floatingCam.classList.add("hidden");
+    showCamPill.classList.add("hidden");
+    if (window.activeTeacherStream) {
+      fullCamVid.srcObject = window.activeTeacherStream;
+      fullCamVid.muted = false;
+      fullCamVid.play().catch(() => {});
+    }
+  } else {
+    // Techno Gamerz layout: Smart Board fills main screen + small floating Teacher Cam on side
+    liveStage.classList.remove("hidden");
+    fullCamVid.classList.add("hidden");
+    floatingCam.classList.remove("hidden");
+    showCamPill.classList.add("hidden");
+    if (window.activeTeacherStream) {
+      const faceVid = document.getElementById("student-face-video");
+      faceVid.srcObject = window.activeTeacherStream;
+      faceVid.muted = false;
+      faceVid.play().catch(() => {});
+    }
+  }
+}
+
 function joinLiveAsStudent(targetRoomId) {
   isTeacher = false;
   watchingLiveMode = true;
   enterDistractionFreeView("yt-watch-view");
 
   document.getElementById("yt-live-stage").classList.remove("hidden");
+  document.getElementById("yt-teacher-full-video").classList.add("hidden");
   document.getElementById("yt-recorded-video").classList.add("hidden");
   document.getElementById("yt-center-play-btn").classList.add("hidden");
   document.getElementById("yt-mini-play-btn").classList.add("hidden");
@@ -1047,13 +1267,19 @@ function joinLiveAsStudent(targetRoomId) {
   document.getElementById("yt-timeline-fill").style.width = "100%";
   document.getElementById("yt-timeline-thumb").style.left = "100%";
 
+  // Show compact Techno Gamerz floating facecam
   document.getElementById("student-floating-cam").classList.remove("hidden");
   document.getElementById("student-show-cam-pill").classList.add("hidden");
 
   document.getElementById("yt-watch-title").textContent = currentLiveTitle;
   document.getElementById("yt-watch-meta").textContent = "Creative Education Online • Live Stream";
 
-  renderBoardItemsOnCanvas(document.getElementById("student-board-canvas"), "white", []);
+  // Show Canvas Smart Board immediately until video stream connects
+  const sVid = document.getElementById("student-board-video");
+  const sCanvas = document.getElementById("student-board-canvas");
+  sVid.classList.add("hidden");
+  sCanvas.classList.remove("hidden");
+  renderBoardItemsOnCanvas(sCanvas, "white", [], -1);
 
   if (typeof Peer === "undefined") {
     appendChatMessage("System", "Internet connection required for live stream.", true);
@@ -1071,11 +1297,12 @@ function joinLiveAsStudent(targetRoomId) {
     conn.on("data", (data) => {
       if (data.type === "CHAT") appendChatMessage(data.sender, data.text, false);
       if (data.type === "CHAT_LOCK") chatLocked = data.locked;
+      if (data.type === "VIEW_MODE") applyStudentViewMode(data.mode);
       if (data.type === "FULL_BOARD_SYNC") {
-        renderBoardItemsOnCanvas(document.getElementById("student-board-canvas"), data.bg, data.items);
+        renderBoardItemsOnCanvas(sCanvas, data.bg, data.items, -1);
       }
       if (data.type === "LASER_PING") {
-        flashLaserDot(document.getElementById("student-board-canvas"), data.x, data.y);
+        flashLaserDot(sCanvas, data.x, data.y);
       }
       if (data.type === "POLL_START") renderStudentPoll(data.poll);
       if (data.type === "POLL_END") renderLeaderboardFromHost(data.results);
@@ -1094,17 +1321,34 @@ function joinLiveAsStudent(targetRoomId) {
 
   mainPeer.on("call", (call) => {
     call.answer();
-    call.on("stream", (teacherStream) => {
-      const faceVid = document.getElementById("student-face-video");
-      faceVid.srcObject = teacherStream;
-      faceVid.muted = false;
-      faceVid.volume = 1.0;
-      faceVid.play().catch(() => {});
+    const kind = call.metadata && call.metadata.streamKind;
+    call.on("stream", (incomingStream) => {
+      if (kind === "board") {
+        // Live Smart Board Video Feed
+        sVid.srcObject = incomingStream;
+        sVid.muted = true;
+        sVid.classList.remove("hidden");
+        sCanvas.classList.add("hidden");
+        sVid.play().catch(() => {});
+      } else {
+        // Teacher Face Camera + Clear Voice
+        window.activeTeacherStream = incomingStream;
+        const faceVid = document.getElementById("student-face-video");
+        faceVid.srcObject = incomingStream;
+        faceVid.muted = false;
+        faceVid.volume = 1.0;
+        faceVid.play().catch(() => {});
+
+        const fullVid = document.getElementById("yt-teacher-full-video");
+        fullVid.srcObject = incomingStream;
+        fullVid.muted = studentViewMode !== "cam";
+        if (studentViewMode === "cam") fullVid.play().catch(() => {});
+      }
     });
   });
 }
 
-// STUDENT YOUTUBE WATCH PAGE (RECORDED VIDEO MODE - LOCAL OR REMOTE)
+// STUDENT YOUTUBE WATCH PAGE (RECORDED VIDEO MODE)
 async function openRecordedVideoInYouTubeView(videoObj, allVideos) {
   if (videoObj.isRemote && !videoObj.blob) {
     alert("Downloading lecture from teacher device... Please wait a moment.");
@@ -1139,6 +1383,7 @@ async function openRecordedVideoInYouTubeView(videoObj, allVideos) {
   enterDistractionFreeView("yt-watch-view");
 
   document.getElementById("yt-live-stage").classList.add("hidden");
+  document.getElementById("yt-teacher-full-video").classList.add("hidden");
   document.getElementById("yt-live-badge").classList.add("hidden");
   document.getElementById("yt-cam-pill-btn").classList.add("hidden");
   document.getElementById("yt-hand-pill-btn").classList.add("hidden");
@@ -1159,7 +1404,6 @@ async function openRecordedVideoInYouTubeView(videoObj, allVideos) {
   recVid.src = URL.createObjectURL(videoObj.blob);
   if (videoObj.thumb) recVid.poster = videoObj.thumb;
 
-  // Fix WebM Infinity duration so timeline scrubbing always works
   recVid.addEventListener("loadedmetadata", () => {
     if (recVid.duration === Infinity || isNaN(recVid.duration)) {
       recVid.currentTime = 1e101;
@@ -1209,11 +1453,12 @@ async function handleStudentCamPermission(turnOn, targetRoomId) {
   }
 }
 
+// 24-Hour Continuous Recording Engine (Chunked Timeslice)
 function startAutoRecording(stream) {
   try {
     recordedChunks = [];
     recStartTime = Date.now();
-    mediaRecorder = new MediaRecorder(stream);
+    mediaRecorder = new MediaRecorder(stream, { videoBitsPerSecond: 900000, audioBitsPerSecond: 64000 });
     mediaRecorder.ondataavailable = (e) => {
       if (e.data && e.data.size > 0) recordedChunks.push(e.data);
     };
@@ -1242,18 +1487,24 @@ function startAutoRecording(stream) {
         renderVideos(currentFilter);
       }
     };
-    mediaRecorder.start(1000);
+    mediaRecorder.start(2000);
   } catch (e) {
     console.warn("Recording skipped:", e);
   }
 }
 
 function finalizeEndStreamForTeacher() {
+  clearInterval(boardHeartbeatTimer);
+  clearInterval(uptimeTimer);
   broadcastToStudents({ type: "STREAM_ENDED" });
   if (mediaRecorder && mediaRecorder.state !== "inactive") mediaRecorder.stop();
   if (liveStream) {
     liveStream.getTracks().forEach(t => t.stop());
     liveStream = null;
+  }
+  if (boardCaptureStream) {
+    boardCaptureStream.getTracks().forEach(t => t.stop());
+    boardCaptureStream = null;
   }
   if (activeRoomId) {
     delete discoveredLives[activeRoomId];
@@ -1266,13 +1517,14 @@ function finalizeEndStreamForTeacher() {
   renderLiveBannersStack();
   connectedStudents = [];
   raisedHands = [];
-  activeStudentMediaCalls = [];
+  activeStudentCamCalls = [];
+  activeStudentBoardCalls = [];
   renderStudentCamsList();
   isTeacher = false;
   exitDistractionFreeView();
 }
 
-// 2nd Phone Camera Pairing (Fixed with Google STUN + Live Track Replacement)
+// 2nd Phone Camera Pairing
 function openHostCamPairing() {
   document.getElementById("host-pair-section").classList.remove("hidden");
   openModal("cam-pair-modal");
@@ -1290,10 +1542,9 @@ function openHostCamPairing() {
         tVid.muted = true;
         tVid.volume = 0;
 
-        // Replace video & audio tracks for all connected students immediately
         const newVideoTrack = remoteStream.getVideoTracks()[0];
         const newAudioTrack = remoteStream.getAudioTracks()[0];
-        activeStudentMediaCalls.forEach(studentCall => {
+        activeStudentCamCalls.forEach(studentCall => {
           if (studentCall && studentCall.peerConnection) {
             studentCall.peerConnection.getSenders().forEach(sender => {
               if (sender.track && sender.track.kind === "video" && newVideoTrack) {
@@ -1306,7 +1557,7 @@ function openHostCamPairing() {
           }
         });
 
-        document.getElementById("cam-source-label").textContent = "2nd Phone Cam";
+        document.getElementById("cam-source-label").textContent = "2nd Cam";
         document.getElementById("host-pair-status").textContent = "2nd Phone Camera & Mic Connected!";
         closeModal("cam-pair-modal");
         if (mediaRecorder && mediaRecorder.state !== "inactive") mediaRecorder.stop();
@@ -1326,17 +1577,14 @@ async function connectAsSecondPhoneCamera() {
   try {
     statusEl.textContent = "Connecting camera & clear mic...";
     const camStream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: "environment", width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 20, max: 24 } },
+      video: { facingMode: "environment", width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 24 } },
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, sampleRate: 48000, channelCount: 1 }
     });
     const senderPeer = new Peer(PEER_CONFIG);
     senderPeer.on("open", () => {
       const call = senderPeer.call("ceo-board-" + code, camStream);
-      if (call) {
-        statusEl.textContent = "Connected! Streaming live camera & mic to Smart Board.";
-      } else {
-        statusEl.textContent = "Could not find Smart Board code. Check code and try again.";
-      }
+      if (call) statusEl.textContent = "Connected! Streaming live camera & mic to Smart Board.";
+      else statusEl.textContent = "Could not find Smart Board code. Check code and try again.";
     });
     senderPeer.on("error", () => {
       statusEl.textContent = "Connection error. Ensure both phones have internet.";
@@ -1416,16 +1664,58 @@ function setupDraggableElement(box, handle, ignoreIds) {
 }
 
 // =========================================================================
-// SMART BOARD ENGINE
+// PRO SMART BOARD ENGINE (IMAGE IMPORT + 30 SHAPES + 18 PRESETS + VERTEX/CORNER RESIZE)
 // =========================================================================
 function updatePageIndicator() {
   document.getElementById("page-indicator").textContent = `${currentPageIdx + 1}/${boardPages.length}`;
+}
+
+const LINE_LIKE_SHAPES = ["line", "dashed", "arrow", "double_arrow", "curved_arrow"];
+
+function getItemBounds(item) {
+  if (!item) return null;
+  if (item.kind === "shape" || item.kind === "group" || item.kind === "image") {
+    return {
+      minX: Math.min(item.x1, item.x2),
+      minY: Math.min(item.y1, item.y2),
+      maxX: Math.max(item.x1, item.x2),
+      maxY: Math.max(item.y1, item.y2)
+    };
+  }
+  return null;
+}
+
+function getHandlesForItem(item) {
+  if (!item) return [];
+  if (item.kind === "shape" && LINE_LIKE_SHAPES.includes(item.shape)) {
+    return [
+      { id: "p1", x: item.x1, y: item.y1 },
+      { id: "p2", x: item.x2, y: item.y2 }
+    ];
+  }
+  const b = getItemBounds(item);
+  if (!b) return [];
+  const cx = (b.minX + b.maxX) / 2;
+  const cy = (b.minY + b.maxY) / 2;
+  return [
+    { id: "tl", x: b.minX, y: b.minY },
+    { id: "tm", x: cx, y: b.minY },
+    { id: "tr", x: b.maxX, y: b.minY },
+    { id: "mr", x: b.maxX, y: cy },
+    { id: "br", x: b.maxX, y: b.maxY },
+    { id: "bm", x: cx, y: b.maxY },
+    { id: "bl", x: b.minX, y: b.maxY },
+    { id: "ml", x: b.minX, y: cy }
+  ];
 }
 
 function setupSmartBoard() {
   const canvas = document.getElementById("whiteboard");
   let drawing = false;
   let currentItem = null;
+  let activeHandle = null;
+  let dragStartPos = null;
+  let origBox = null;
 
   function getPos(e) {
     const rect = canvas.getBoundingClientRect();
@@ -1438,6 +1728,7 @@ function setupSmartBoard() {
   canvas.addEventListener("pointerdown", (e) => {
     if (!isTeacher) return;
     const pos = getPos(e);
+    const items = boardPages[currentPageIdx];
 
     if (toolMode === "laser") {
       flashLaserDot(canvas, pos.x, pos.y);
@@ -1445,7 +1736,56 @@ function setupSmartBoard() {
       return;
     }
 
+    // 1. Check if tapping any resize handle on currently selected shape/preset/image
+    if (selectedItemIdx >= 0 && items[selectedItemIdx]) {
+      const selItem = items[selectedItemIdx];
+      const handles = getHandlesForItem(selItem);
+      const hit = handles.find(h => Math.hypot(pos.x - h.x, pos.y - h.y) <= 28);
+      if (hit) {
+        activeHandle = hit.id;
+        dragStartPos = pos;
+        origBox = { x1: selItem.x1, y1: selItem.y1, x2: selItem.x2, y2: selItem.y2 };
+        drawing = true;
+        return;
+      }
+      const b = getItemBounds(selItem);
+      if (b && pos.x >= b.minX - 10 && pos.x <= b.maxX + 10 && pos.y >= b.minY - 10 && pos.y <= b.maxY + 10) {
+        activeHandle = "move";
+        dragStartPos = pos;
+        origBox = { x1: selItem.x1, y1: selItem.y1, x2: selItem.x2, y2: selItem.y2 };
+        drawing = true;
+        return;
+      }
+    }
+
+    // 2. If in "select" mode, hit-test items from topmost to bottom
+    if (toolMode === "select") {
+      let foundIdx = -1;
+      for (let i = items.length - 1; i >= 0; i--) {
+        const b = getItemBounds(items[i]);
+        if (b && pos.x >= b.minX - 16 && pos.x <= b.maxX + 16 && pos.y >= b.minY - 16 && pos.y <= b.maxY + 16) {
+          foundIdx = i;
+          break;
+        }
+      }
+      selectedItemIdx = foundIdx;
+      updateDeleteBtnVisibility();
+      redrawSmartBoard();
+      if (foundIdx >= 0) {
+        const selItem = items[foundIdx];
+        activeHandle = "move";
+        dragStartPos = pos;
+        origBox = { x1: selItem.x1, y1: selItem.y1, x2: selItem.x2, y2: selItem.y2 };
+        drawing = true;
+      }
+      return;
+    }
+
+    // 3. Draw a new stroke or new shape
+    selectedItemIdx = -1;
+    updateDeleteBtnVisibility();
     drawing = true;
+    activeHandle = null;
     redoPages[currentPageIdx] = [];
 
     if (toolMode === "pen" || toolMode === "highlighter" || toolMode === "eraser") {
@@ -1455,25 +1795,68 @@ function setupSmartBoard() {
         color: toolMode === "eraser" ? (boardBg === "black" ? "#111111" : "#ffffff") : penColor,
         points: [pos]
       };
+      items.push(currentItem);
     } else {
       currentItem = {
         kind: "shape",
         shape: toolMode,
         color: penColor,
-        start: pos,
-        end: pos
+        x1: pos.x,
+        y1: pos.y,
+        x2: pos.x,
+        y2: pos.y
       };
+      items.push(currentItem);
     }
-    boardPages[currentPageIdx].push(currentItem);
   });
 
   canvas.addEventListener("pointermove", (e) => {
-    if (!drawing || !isTeacher || !currentItem) return;
+    if (!drawing || !isTeacher) return;
     const pos = getPos(e);
+    const items = boardPages[currentPageIdx];
+
+    if (activeHandle && selectedItemIdx >= 0 && items[selectedItemIdx]) {
+      const target = items[selectedItemIdx];
+      const dx = pos.x - dragStartPos.x;
+      const dy = pos.y - dragStartPos.y;
+
+      if (activeHandle === "p1") {
+        target.x1 = origBox.x1 + dx;
+        target.y1 = origBox.y1 + dy;
+      } else if (activeHandle === "p2") {
+        target.x2 = origBox.x2 + dx;
+        target.y2 = origBox.y2 + dy;
+      } else if (activeHandle === "move") {
+        target.x1 = origBox.x1 + dx;
+        target.y1 = origBox.y1 + dy;
+        target.x2 = origBox.x2 + dx;
+        target.y2 = origBox.y2 + dy;
+      } else {
+        let minX = Math.min(origBox.x1, origBox.x2);
+        let maxX = Math.max(origBox.x1, origBox.x2);
+        let minY = Math.min(origBox.y1, origBox.y2);
+        let maxY = Math.max(origBox.y1, origBox.y2);
+
+        if (activeHandle.includes("l")) minX += dx;
+        if (activeHandle.includes("r")) maxX += dx;
+        if (activeHandle.includes("t")) minY += dy;
+        if (activeHandle.includes("b")) maxY += dy;
+
+        target.x1 = minX;
+        target.y1 = minY;
+        target.x2 = maxX;
+        target.y2 = maxY;
+      }
+      redrawSmartBoard();
+      return;
+    }
+
+    if (!currentItem) return;
     if (currentItem.kind === "stroke") {
       currentItem.points.push(pos);
     } else {
-      currentItem.end = pos;
+      currentItem.x2 = pos.x;
+      currentItem.y2 = pos.y;
     }
     redrawSmartBoard();
   });
@@ -1481,7 +1864,15 @@ function setupSmartBoard() {
   function finishDraw() {
     if (!drawing) return;
     drawing = false;
+
+    if (currentItem && currentItem.kind === "shape") {
+      selectedItemIdx = boardPages[currentPageIdx].length - 1;
+      updateDeleteBtnVisibility();
+      redrawSmartBoard();
+    }
+
     currentItem = null;
+    activeHandle = null;
     syncBoardStateToStudents();
   }
 
@@ -1489,32 +1880,398 @@ function setupSmartBoard() {
   canvas.addEventListener("pointerleave", finishDraw);
 }
 
+// 18 Resizable Presets
 function insertBoardPreset(presetType) {
-  const color = boardBg === "black" ? "#ffffff" : "#0a0a0a";
+  const c = boardBg === "black" ? "#ffffff" : "#0a0a0a";
   const items = boardPages[currentPageIdx];
+  let group = null;
+
   if (presetType === "axis") {
-    items.push({ kind: "shape", shape: "arrow", color, start: { x: 400, y: 410 }, end: { x: 400, y: 40 } });
-    items.push({ kind: "shape", shape: "arrow", color, start: { x: 100, y: 225 }, end: { x: 700, y: 225 } });
-  } else if (presetType === "venn") {
-    items.push({ kind: "shape", shape: "circle", color: "#0055ff", start: { x: 330, y: 225 }, end: { x: 460, y: 225 } });
-    items.push({ kind: "shape", shape: "circle", color: "#e60023", start: { x: 470, y: 225 }, end: { x: 600, y: 225 } });
-  } else if (presetType === "table") {
-    items.push({ kind: "shape", shape: "rect", color, start: { x: 120, y: 60 }, end: { x: 680, y: 390 } });
-    items.push({ kind: "shape", shape: "line", color, start: { x: 400, y: 60 }, end: { x: 400, y: 390 } });
-    items.push({ kind: "shape", shape: "line", color, start: { x: 120, y: 130 }, end: { x: 680, y: 130 } });
-  } else if (presetType === "geo") {
-    items.push({ kind: "shape", shape: "triangle", color: "#00a843", start: { x: 150, y: 80 }, end: { x: 370, y: 360 } });
-    items.push({ kind: "shape", shape: "circle", color: "#0055ff", start: { x: 540, y: 220 }, end: { x: 670, y: 220 } });
+    group = {
+      kind: "group", x1: 240, y1: 80, x2: 1040, y2: 640,
+      children: [
+        { shape: "arrow", color: c, rx1: 0.5, ry1: 1, rx2: 0.5, ry2: 0 },
+        { shape: "arrow", color: c, rx1: 0, ry1: 0.5, rx2: 1, ry2: 0.5 },
+        { shape: "line", color: c, rx1: 0.25, ry1: 0.47, rx2: 0.25, ry2: 0.53 },
+        { shape: "line", color: c, rx1: 0.75, ry1: 0.47, rx2: 0.75, ry2: 0.53 },
+        { shape: "line", color: c, rx1: 0.47, ry1: 0.25, rx2: 0.53, ry2: 0.25 },
+        { shape: "line", color: c, rx1: 0.47, ry1: 0.75, rx2: 0.53, ry2: 0.75 }
+      ]
+    };
+  } else if (presetType === "axis_pos") {
+    group = {
+      kind: "group", x1: 260, y1: 90, x2: 1020, y2: 630,
+      children: [
+        { shape: "arrow", color: c, rx1: 0.08, ry1: 0.92, rx2: 0.08, ry2: 0.04 },
+        { shape: "arrow", color: c, rx1: 0.08, ry1: 0.92, rx2: 0.96, ry2: 0.92 },
+        { shape: "dashed", color: "#0055ff", rx1: 0.08, ry1: 0.92, rx2: 0.85, ry2: 0.2 }
+      ]
+    };
+  } else if (presetType === "number_line") {
+    group = {
+      kind: "group", x1: 180, y1: 300, x2: 1100, y2: 420,
+      children: [
+        { shape: "double_arrow", color: c, rx1: 0, ry1: 0.5, rx2: 1, ry2: 0.5 },
+        { shape: "line", color: c, rx1: 0.15, ry1: 0.25, rx2: 0.15, ry2: 0.75 },
+        { shape: "line", color: c, rx1: 0.325, ry1: 0.25, rx2: 0.325, ry2: 0.75 },
+        { shape: "line", color: "#e60023", rx1: 0.5, ry1: 0.15, rx2: 0.5, ry2: 0.85 },
+        { shape: "line", color: c, rx1: 0.675, ry1: 0.25, rx2: 0.675, ry2: 0.75 },
+        { shape: "line", color: c, rx1: 0.85, ry1: 0.25, rx2: 0.85, ry2: 0.75 }
+      ]
+    };
+  } else if (presetType === "venn2") {
+    group = {
+      kind: "group", x1: 300, y1: 140, x2: 980, y2: 580,
+      children: [
+        { shape: "circle", color: "#0055ff", rx1: 0.0, ry1: 0.05, rx2: 0.62, ry2: 0.95 },
+        { shape: "circle", color: "#e60023", rx1: 0.38, ry1: 0.05, rx2: 1.0, ry2: 0.95 }
+      ]
+    };
+  } else if (presetType === "venn3") {
+    group = {
+      kind: "group", x1: 340, y1: 90, x2: 940, y2: 630,
+      children: [
+        { shape: "circle", color: "#0055ff", rx1: 0.22, ry1: 0.0, rx2: 0.78, ry2: 0.58 },
+        { shape: "circle", color: "#e60023", rx1: 0.04, ry1: 0.36, rx2: 0.60, ry2: 0.94 },
+        { shape: "circle", color: "#00a843", rx1: 0.40, ry1: 0.36, rx2: 0.96, ry2: 0.94 }
+      ]
+    };
+  } else if (presetType === "table2") {
+    group = {
+      kind: "group", x1: 220, y1: 100, x2: 1060, y2: 620,
+      children: [
+        { shape: "rect", color: c, rx1: 0, ry1: 0, rx2: 1, ry2: 1 },
+        { shape: "line", color: c, rx1: 0.5, ry1: 0, rx2: 0.5, ry2: 1 },
+        { shape: "line", color: c, rx1: 0, ry1: 0.22, rx2: 1, ry2: 0.22 },
+        { shape: "line", color: c, rx1: 0, ry1: 0.48, rx2: 1, ry2: 0.48 },
+        { shape: "line", color: c, rx1: 0, ry1: 0.74, rx2: 1, ry2: 0.74 }
+      ]
+    };
+  } else if (presetType === "table3") {
+    group = {
+      kind: "group", x1: 180, y1: 100, x2: 1100, y2: 620,
+      children: [
+        { shape: "rect", color: c, rx1: 0, ry1: 0, rx2: 1, ry2: 1 },
+        { shape: "line", color: c, rx1: 0.33, ry1: 0, rx2: 0.33, ry2: 1 },
+        { shape: "line", color: c, rx1: 0.66, ry1: 0, rx2: 0.66, ry2: 1 },
+        { shape: "line", color: c, rx1: 0, ry1: 0.24, rx2: 1, ry2: 0.24 },
+        { shape: "line", color: c, rx1: 0, ry1: 0.62, rx2: 1, ry2: 0.62 }
+      ]
+    };
+  } else if (presetType === "geo_all") {
+    group = {
+      kind: "group", x1: 180, y1: 150, x2: 1100, y2: 570,
+      children: [
+        { shape: "triangle", color: "#00a843", rx1: 0, ry1: 0.1, rx2: 0.3, ry2: 0.9 },
+        { shape: "circle", color: "#0055ff", rx1: 0.35, ry1: 0.1, rx2: 0.65, ry2: 0.9 },
+        { shape: "cube", color: "#e60023", rx1: 0.7, ry1: 0.1, rx2: 1.0, ry2: 0.9 }
+      ]
+    };
+  } else if (presetType === "pythagoras") {
+    group = {
+      kind: "group", x1: 360, y1: 120, x2: 920, y2: 600,
+      children: [
+        { shape: "right_triangle", color: c, rx1: 0.1, ry1: 0.1, rx2: 0.9, ry2: 0.9 }
+      ]
+    };
+  } else if (presetType === "circle_parts") {
+    group = {
+      kind: "group", x1: 400, y1: 120, x2: 880, y2: 600,
+      children: [
+        { shape: "circle", color: "#0055ff", rx1: 0, ry1: 0, rx2: 1, ry2: 1 },
+        { shape: "line", color: "#e60023", rx1: 0, ry1: 0.5, rx2: 1, ry2: 0.5 },
+        { shape: "dashed", color: "#00a843", rx1: 0.5, ry1: 0.5, rx2: 0.85, ry2: 0.15 }
+      ]
+    };
+  } else if (presetType === "ray_concave") {
+    group = {
+      kind: "group", x1: 200, y1: 120, x2: 1080, y2: 600,
+      children: [
+        { shape: "line", color: c, rx1: 0, ry1: 0.5, rx2: 0.9, ry2: 0.5 },
+        { shape: "parabola", color: "#0055ff", rx1: 0.82, ry1: 0.05, rx2: 0.95, ry2: 0.95 },
+        { shape: "arrow", color: "#e60023", rx1: 0.1, ry1: 0.25, rx2: 0.88, ry2: 0.25 },
+        { shape: "arrow", color: "#e60023", rx1: 0.88, ry1: 0.25, rx2: 0.45, ry2: 0.5 }
+      ]
+    };
+  } else if (presetType === "circuit") {
+    group = {
+      kind: "group", x1: 260, y1: 130, x2: 1020, y2: 590,
+      children: [
+        { shape: "rect", color: c, rx1: 0.1, ry1: 0.15, rx2: 0.9, ry2: 0.85 },
+        { shape: "circle", color: "#eab308", rx1: 0.42, ry1: 0.03, rx2: 0.58, ry2: 0.27 },
+        { shape: "line", color: "#e60023", rx1: 0.45, ry1: 0.75, rx2: 0.45, ry2: 0.95 },
+        { shape: "line", color: "#0055ff", rx1: 0.55, ry1: 0.8, rx2: 0.55, ry2: 0.9 }
+      ]
+    };
+  } else if (presetType === "pulley") {
+    group = {
+      kind: "group", x1: 420, y1: 90, x2: 860, y2: 630,
+      children: [
+        { shape: "line", color: c, rx1: 0.2, ry1: 0.05, rx2: 0.8, ry2: 0.05 },
+        { shape: "line", color: c, rx1: 0.5, ry1: 0.05, rx2: 0.5, ry2: 0.24 },
+        { shape: "circle", color: "#0055ff", rx1: 0.35, ry1: 0.16, rx2: 0.65, ry2: 0.42 },
+        { shape: "line", color: c, rx1: 0.36, ry1: 0.29, rx2: 0.36, ry2: 0.72 },
+        { shape: "line", color: c, rx1: 0.64, ry1: 0.29, rx2: 0.64, ry2: 0.82 },
+        { shape: "square", color: "#e60023", rx1: 0.24, ry1: 0.72, rx2: 0.48, ry2: 0.88 },
+        { shape: "square", color: "#00a843", rx1: 0.52, ry1: 0.82, rx2: 0.76, ry2: 0.98 }
+      ]
+    };
+  } else if (presetType === "atom") {
+    group = {
+      kind: "group", x1: 380, y1: 100, x2: 900, y2: 620,
+      children: [
+        { shape: "circle", color: "#e60023", rx1: 0.44, ry1: 0.44, rx2: 0.56, ry2: 0.56 },
+        { shape: "oval", color: "#0055ff", rx1: 0.05, ry1: 0.32, rx2: 0.95, ry2: 0.68 },
+        { shape: "oval", color: "#00a843", rx1: 0.32, ry1: 0.05, rx2: 0.68, ry2: 0.95 }
+      ]
+    };
+  } else if (presetType === "dna") {
+    group = {
+      kind: "group", x1: 220, y1: 200, x2: 1060, y2: 520,
+      children: [
+        { shape: "wave", color: "#0055ff", rx1: 0, ry1: 0.1, rx2: 1, ry2: 0.8 },
+        { shape: "wave", color: "#e60023", rx1: 0, ry1: 0.25, rx2: 1, ry2: 0.95 }
+      ]
+    };
+  } else if (presetType === "benzene") {
+    group = {
+      kind: "group", x1: 420, y1: 140, x2: 860, y2: 580,
+      children: [
+        { shape: "hexagon", color: c, rx1: 0.05, ry1: 0.05, rx2: 0.95, ry2: 0.95 },
+        { shape: "circle", color: "#0055ff", rx1: 0.24, ry1: 0.24, rx2: 0.76, ry2: 0.76 }
+      ]
+    };
+  } else if (presetType === "flowchart") {
+    group = {
+      kind: "group", x1: 420, y1: 70, x2: 860, y2: 650,
+      children: [
+        { shape: "round_rect", color: "#0055ff", rx1: 0.1, ry1: 0.0, rx2: 0.9, ry2: 0.22 },
+        { shape: "arrow", color: c, rx1: 0.5, ry1: 0.22, rx2: 0.5, ry2: 0.38 },
+        { shape: "diamond", color: "#e60023", rx1: 0.15, ry1: 0.38, rx2: 0.85, ry2: 0.64 },
+        { shape: "arrow", color: c, rx1: 0.5, ry1: 0.64, rx2: 0.5, ry2: 0.78 },
+        { shape: "rect", color: "#00a843", rx1: 0.1, ry1: 0.78, rx2: 0.9, ry2: 1.0 }
+      ]
+    };
+  } else if (presetType === "mindmap") {
+    group = {
+      kind: "group", x1: 240, y1: 100, x2: 1040, y2: 620,
+      children: [
+        { shape: "circle", color: c, rx1: 0.38, ry1: 0.34, rx2: 0.62, ry2: 0.66 },
+        { shape: "arrow", color: "#0055ff", rx1: 0.38, ry1: 0.42, rx2: 0.18, ry2: 0.2 },
+        { shape: "arrow", color: "#e60023", rx1: 0.62, ry1: 0.42, rx2: 0.82, ry2: 0.2 },
+        { shape: "arrow", color: "#00a843", rx1: 0.38, ry1: 0.58, rx2: 0.18, ry2: 0.8 },
+        { shape: "arrow", color: "#eab308", rx1: 0.62, ry1: 0.58, rx2: 0.82, ry2: 0.8 },
+        { shape: "round_rect", color: "#0055ff", rx1: 0.0, ry1: 0.05, rx2: 0.24, ry2: 0.24 },
+        { shape: "round_rect", color: "#e60023", rx1: 0.76, ry1: 0.05, rx2: 1.0, ry2: 0.24 },
+        { shape: "round_rect", color: "#00a843", rx1: 0.0, ry1: 0.76, rx2: 0.24, ry2: 0.95 },
+        { shape: "round_rect", color: "#eab308", rx1: 0.76, ry1: 0.76, rx2: 1.0, ry2: 0.95 }
+      ]
+    };
   }
-  redrawSmartBoard();
-  syncBoardStateToStudents();
+
+  if (group) {
+    items.push(group);
+    selectedItemIdx = items.length - 1;
+    updateDeleteBtnVisibility();
+    redrawSmartBoard();
+    syncBoardStateToStudents();
+  }
 }
 
 function redrawSmartBoard() {
-  renderBoardItemsOnCanvas(document.getElementById("whiteboard"), boardBg, boardPages[currentPageIdx]);
+  renderBoardItemsOnCanvas(document.getElementById("whiteboard"), boardBg, boardPages[currentPageIdx], selectedItemIdx);
 }
 
-function renderBoardItemsOnCanvas(canvas, bgType, items) {
+function renderSingleShapePrimitive(ctx, shape, color, x1, y1, x2, y2) {
+  const minX = Math.min(x1, x2);
+  const maxX = Math.max(x1, x2);
+  const minY = Math.min(y1, y2);
+  const maxY = Math.max(y1, y2);
+  const w = Math.max(4, maxX - minX);
+  const h = Math.max(4, maxY - minY);
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
+
+  ctx.save();
+  ctx.globalAlpha = 1.0;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 4;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.setLineDash([]);
+
+  ctx.beginPath();
+  if (shape === "line") {
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+  } else if (shape === "dashed") {
+    ctx.setLineDash([12, 10]);
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+  } else if (shape === "arrow" || shape === "double_arrow") {
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    const angle = Math.atan2(y2 - y1, x2 - x1);
+    const head = 18;
+    ctx.lineTo(x2 - head * Math.cos(angle - Math.PI / 6), y2 - head * Math.sin(angle - Math.PI / 6));
+    ctx.moveTo(x2, y2);
+    ctx.lineTo(x2 - head * Math.cos(angle + Math.PI / 6), y2 - head * Math.sin(angle + Math.PI / 6));
+    if (shape === "double_arrow") {
+      const rev = angle + Math.PI;
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x1 - head * Math.cos(rev - Math.PI / 6), y1 - head * Math.sin(rev - Math.PI / 6));
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x1 - head * Math.cos(rev + Math.PI / 6), y1 - head * Math.sin(rev + Math.PI / 6));
+    }
+  } else if (shape === "curved_arrow") {
+    const ctrlX = cx;
+    const ctrlY = Math.min(y1, y2) - Math.max(40, h * 0.4);
+    ctx.moveTo(x1, y1);
+    ctx.quadraticCurveTo(ctrlX, ctrlY, x2, y2);
+    const angle = Math.atan2(y2 - ctrlY, x2 - ctrlX);
+    const head = 18;
+    ctx.lineTo(x2 - head * Math.cos(angle - Math.PI / 6), y2 - head * Math.sin(angle - Math.PI / 6));
+    ctx.moveTo(x2, y2);
+    ctx.lineTo(x2 - head * Math.cos(angle + Math.PI / 6), y2 - head * Math.sin(angle + Math.PI / 6));
+  } else if (shape === "rect") {
+    ctx.strokeRect(minX, minY, w, h);
+  } else if (shape === "round_rect") {
+    const r = Math.min(22, w * 0.2, h * 0.2);
+    ctx.moveTo(minX + r, minY);
+    ctx.arcTo(maxX, minY, maxX, maxY, r);
+    ctx.arcTo(maxX, maxY, minX, maxY, r);
+    ctx.arcTo(minX, maxY, minX, minY, r);
+    ctx.arcTo(minX, minY, maxX, minY, r);
+    ctx.closePath();
+  } else if (shape === "square") {
+    const s = Math.max(w, h);
+    ctx.strokeRect(minX, minY, s, s);
+  } else if (shape === "circle") {
+    const r = Math.min(w, h) / 2;
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  } else if (shape === "oval") {
+    ctx.ellipse(cx, cy, w / 2, h / 2, 0, 0, Math.PI * 2);
+  } else if (shape === "semicircle") {
+    ctx.arc(cx, maxY, w / 2, Math.PI, 0);
+    ctx.closePath();
+  } else if (shape === "triangle") {
+    ctx.moveTo(cx, minY);
+    ctx.lineTo(maxX, maxY);
+    ctx.lineTo(minX, maxY);
+    ctx.closePath();
+  } else if (shape === "right_triangle") {
+    ctx.moveTo(minX, minY);
+    ctx.lineTo(minX, maxY);
+    ctx.lineTo(maxX, maxY);
+    ctx.closePath();
+    const sq = Math.min(22, w * 0.2, h * 0.2);
+    ctx.moveTo(minX, maxY - sq);
+    ctx.lineTo(minX + sq, maxY - sq);
+    ctx.lineTo(minX + sq, maxY);
+  } else if (shape === "diamond") {
+    ctx.moveTo(cx, minY);
+    ctx.lineTo(maxX, cy);
+    ctx.lineTo(cx, maxY);
+    ctx.lineTo(minX, cy);
+    ctx.closePath();
+  } else if (shape === "parallelogram") {
+    const off = w * 0.22;
+    ctx.moveTo(minX + off, minY);
+    ctx.lineTo(maxX, minY);
+    ctx.lineTo(maxX - off, maxY);
+    ctx.lineTo(minX, maxY);
+    ctx.closePath();
+  } else if (shape === "trapezium") {
+    const off = w * 0.2;
+    ctx.moveTo(minX + off, minY);
+    ctx.lineTo(maxX - off, minY);
+    ctx.lineTo(maxX, maxY);
+    ctx.lineTo(minX, maxY);
+    ctx.closePath();
+  } else if (["pentagon", "hexagon", "heptagon", "octagon"].includes(shape)) {
+    const sides = shape === "pentagon" ? 5 : (shape === "hexagon" ? 6 : (shape === "heptagon" ? 7 : 8));
+    for (let i = 0; i < sides; i++) {
+      const ang = -Math.PI / 2 + (i * 2 * Math.PI) / sides;
+      const px = cx + (w / 2) * Math.cos(ang);
+      const py = cy + (h / 2) * Math.sin(ang);
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+  } else if (shape === "star") {
+    for (let i = 0; i < 10; i++) {
+      const rScale = i % 2 === 0 ? 1 : 0.42;
+      const ang = -Math.PI / 2 + (i * Math.PI) / 5;
+      const px = cx + (w / 2) * rScale * Math.cos(ang);
+      const py = cy + (h / 2) * rScale * Math.sin(ang);
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+  } else if (shape === "heart") {
+    const topCurveH = h * 0.3;
+    ctx.moveTo(cx, minY + topCurveH);
+    ctx.bezierCurveTo(cx, minY, minX, minY, minX, minY + topCurveH);
+    ctx.bezierCurveTo(minX, minY + (h + topCurveH) / 2, cx, minY + (h + topCurveH) / 1.4, cx, maxY);
+    ctx.bezierCurveTo(cx, minY + (h + topCurveH) / 1.4, maxX, minY + (h + topCurveH) / 2, maxX, minY + topCurveH);
+    ctx.bezierCurveTo(maxX, minY, cx, minY, cx, minY + topCurveH);
+  } else if (shape === "cross") {
+    const t = Math.min(w, h) * 0.3;
+    ctx.moveTo(cx - t / 2, minY); ctx.lineTo(cx + t / 2, minY);
+    ctx.lineTo(cx + t / 2, cy - t / 2); ctx.lineTo(maxX, cy - t / 2);
+    ctx.lineTo(maxX, cy + t / 2); ctx.lineTo(cx + t / 2, cy + t / 2);
+    ctx.lineTo(cx + t / 2, maxY); ctx.lineTo(cx - t / 2, maxY);
+    ctx.lineTo(cx - t / 2, cy + t / 2); ctx.lineTo(minX, cy + t / 2);
+    ctx.lineTo(minX, cy - t / 2); ctx.lineTo(cx - t / 2, cy - t / 2);
+    ctx.closePath();
+  } else if (shape === "cube") {
+    const dx = w * 0.25, dy = h * 0.25;
+    ctx.strokeRect(minX, minY + dy, w - dx, h - dy);
+    ctx.strokeRect(minX + dx, minY, w - dx, h - dy);
+    ctx.moveTo(minX, minY + dy); ctx.lineTo(minX + dx, minY);
+    ctx.moveTo(maxX - dx, minY + dy); ctx.lineTo(maxX, minY);
+    ctx.moveTo(minX, maxY); ctx.lineTo(minX + dx, maxY - dy);
+    ctx.moveTo(maxX - dx, maxY); ctx.lineTo(maxX, maxY - dy);
+  } else if (shape === "cylinder") {
+    const ry = Math.min(28, h * 0.16);
+    ctx.ellipse(cx, minY + ry, w / 2, ry, 0, 0, Math.PI * 2);
+    ctx.moveTo(minX, minY + ry); ctx.lineTo(minX, maxY - ry);
+    ctx.moveTo(maxX, minY + ry); ctx.lineTo(maxX, maxY - ry);
+    ctx.moveTo(maxX, maxY - ry);
+    ctx.ellipse(cx, maxY - ry, w / 2, ry, 0, 0, Math.PI);
+  } else if (shape === "cone") {
+    const ry = Math.min(28, h * 0.16);
+    ctx.moveTo(cx, minY); ctx.lineTo(minX, maxY - ry);
+    ctx.moveTo(cx, minY); ctx.lineTo(maxX, maxY - ry);
+    ctx.ellipse(cx, maxY - ry, w / 2, ry, 0, 0, Math.PI * 2);
+  } else if (shape === "sphere") {
+    const r = Math.min(w, h) / 2;
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.moveTo(cx + r, cy);
+    ctx.ellipse(cx, cy, r, r * 0.3, 0, 0, Math.PI * 2);
+  } else if (shape === "pyramid") {
+    ctx.moveTo(cx, minY); ctx.lineTo(minX, maxY - h * 0.15);
+    ctx.lineTo(cx, maxY); ctx.lineTo(maxX, maxY - h * 0.15);
+    ctx.closePath();
+    ctx.moveTo(cx, minY); ctx.lineTo(cx, maxY);
+  } else if (shape === "parabola") {
+    ctx.moveTo(minX, minY);
+    ctx.quadraticCurveTo(cx, maxY * 2 - minY, maxX, minY);
+  } else if (shape === "wave") {
+    const steps = 48;
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const px = minX + t * w;
+      const py = cy - Math.sin(t * Math.PI * 4) * (h / 2);
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
+function renderBoardItemsOnCanvas(canvas, bgType, items, activeSelectIdx) {
   if (!canvas) return;
   const ctx = canvas.getContext("2d");
   const w = canvas.width;
@@ -1526,37 +2283,50 @@ function renderBoardItemsOnCanvas(canvas, bgType, items) {
 
   if (bgType === "grid") {
     ctx.strokeStyle = "#e2e8f0";
-    ctx.lineWidth = 1;
-    for (let x = 0; x <= w; x += 32) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
-    for (let y = 0; y <= h; y += 32) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
+    ctx.lineWidth = 1.5;
+    for (let x = 0; x <= w; x += 48) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
+    for (let y = 0; y <= h; y += 48) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
   } else if (bgType === "ruled") {
     ctx.strokeStyle = "#cbd5e1";
-    ctx.lineWidth = 1;
-    for (let y = 40; y <= h; y += 34) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
+    ctx.lineWidth = 1.5;
+    for (let y = 60; y <= h; y += 52) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
   } else if (bgType === "dots") {
     ctx.fillStyle = "#94a3b8";
-    for (let x = 24; x < w; x += 28) {
-      for (let y = 24; y < h; y += 28) {
-        ctx.fillRect(x, y, 2, 2);
+    for (let x = 36; x < w; x += 42) {
+      for (let y = 36; y < h; y += 42) {
+        ctx.fillRect(x, y, 3, 3);
       }
     }
   }
 
-  (items || []).forEach(item => {
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-
-    if (item.kind === "stroke" && item.points.length > 0) {
+  (items || []).forEach((item, idx) => {
+    if (item.kind === "image" && item.src) {
+      let imgObj = loadedBoardImageCache[item.src];
+      if (!imgObj) {
+        imgObj = new Image();
+        imgObj.onload = () => {
+          loadedBoardImageCache[item.src] = imgObj;
+          if (isTeacher) redrawSmartBoard();
+          else renderBoardItemsOnCanvas(canvas, bgType, items, -1);
+        };
+        imgObj.src = item.src;
+      } else if (imgObj.complete) {
+        const b = getItemBounds(item);
+        ctx.drawImage(imgObj, b.minX, b.minY, b.maxX - b.minX, b.maxY - b.minY);
+      }
+    } else if (item.kind === "stroke" && item.points.length > 0) {
       ctx.save();
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
       if (item.mode === "highlighter") {
         ctx.globalAlpha = 0.35;
-        ctx.lineWidth = 18;
+        ctx.lineWidth = 26;
       } else if (item.mode === "eraser") {
         ctx.globalAlpha = 1.0;
-        ctx.lineWidth = 22;
+        ctx.lineWidth = 32;
       } else {
         ctx.globalAlpha = 1.0;
-        ctx.lineWidth = 3.5;
+        ctx.lineWidth = 5;
       }
       ctx.strokeStyle = item.color;
       ctx.beginPath();
@@ -1567,37 +2337,46 @@ function renderBoardItemsOnCanvas(canvas, bgType, items) {
       ctx.stroke();
       ctx.restore();
     } else if (item.kind === "shape") {
-      ctx.save();
-      ctx.globalAlpha = 1.0;
-      ctx.strokeStyle = item.color;
-      ctx.lineWidth = 3.5;
-      const sx = item.start.x, sy = item.start.y;
-      const ex = item.end.x, ey = item.end.y;
+      renderSingleShapePrimitive(ctx, item.shape, item.color, item.x1, item.y1, item.x2, item.y2);
+    } else if (item.kind === "group") {
+      const gx1 = item.x1, gy1 = item.y1;
+      const gw = item.x2 - item.x1, gh = item.y2 - item.y1;
+      (item.children || []).forEach(ch => {
+        renderSingleShapePrimitive(
+          ctx,
+          ch.shape,
+          ch.color,
+          gx1 + ch.rx1 * gw,
+          gy1 + ch.ry1 * gh,
+          gx1 + ch.rx2 * gw,
+          gy1 + ch.ry2 * gh
+        );
+      });
+    }
 
-      ctx.beginPath();
-      if (item.shape === "line") {
-        ctx.moveTo(sx, sy);
-        ctx.lineTo(ex, ey);
-      } else if (item.shape === "arrow") {
-        ctx.moveTo(sx, sy);
-        ctx.lineTo(ex, ey);
-        const angle = Math.atan2(ey - sy, ex - sx);
-        const head = 15;
-        ctx.lineTo(ex - head * Math.cos(angle - Math.PI / 6), ey - head * Math.sin(angle - Math.PI / 6));
-        ctx.moveTo(ex, ey);
-        ctx.lineTo(ex - head * Math.cos(angle + Math.PI / 6), ey - head * Math.sin(angle + Math.PI / 6));
-      } else if (item.shape === "rect") {
-        ctx.strokeRect(sx, sy, ex - sx, ey - sy);
-      } else if (item.shape === "circle") {
-        const r = Math.hypot(ex - sx, ey - sy);
-        ctx.arc(sx, sy, r, 0, Math.PI * 2);
-      } else if (item.shape === "triangle") {
-        ctx.moveTo((sx + ex) / 2, sy);
-        ctx.lineTo(ex, ey);
-        ctx.lineTo(sx, ey);
-        ctx.closePath();
+    // Draw Photo-Editor Handles (8 Box Handles OR 2 Endpoint Handles for Lines/Arrows)
+    if (idx === activeSelectIdx && (item.kind === "shape" || item.kind === "group" || item.kind === "image")) {
+      ctx.save();
+      if (!LINE_LIKE_SHAPES.includes(item.shape)) {
+        const b = getItemBounds(item);
+        if (b) {
+          ctx.strokeStyle = "#0066ff";
+          ctx.lineWidth = 2.5;
+          ctx.setLineDash([8, 6]);
+          ctx.strokeRect(b.minX, b.minY, b.maxX - b.minX, b.maxY - b.minY);
+          ctx.setLineDash([]);
+        }
       }
-      ctx.stroke();
+      const handles = getHandlesForItem(item);
+      handles.forEach(h => {
+        ctx.fillStyle = "#ffffff";
+        ctx.strokeStyle = "#0066ff";
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.arc(h.x, h.y, 11, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      });
       ctx.restore();
     }
   });
@@ -1609,9 +2388,9 @@ function flashLaserDot(canvas, x, y) {
   ctx.save();
   ctx.fillStyle = "#ff1e1e";
   ctx.shadowColor = "#ff1e1e";
-  ctx.shadowBlur = 14;
+  ctx.shadowBlur = 18;
   ctx.beginPath();
-  ctx.arc(x, y, 8, 0, Math.PI * 2);
+  ctx.arc(x, y, 12, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
   setTimeout(() => {
@@ -1728,7 +2507,7 @@ function formatTime(sec) {
 }
 
 // =========================================================================
-// CUSTOM YOUTUBE PLAYER + SMOOTH TIMELINE SCRUBBING + TRUE 16:9 LANDSCAPE
+// CUSTOM YOUTUBE PLAYER (16:9 / 9:16 / AUTO ANGLE + SMOOTH TIMELINE)
 // =========================================================================
 function setupCustomYouTubePlayer() {
   const container = document.getElementById("yt-player-container");
@@ -1805,7 +2584,6 @@ function setupCustomYouTubePlayer() {
     timeDisplay.textContent = `${formatTime(recVid.currentTime)} / ${formatTime(dur)}`;
   });
 
-  // Smooth Touch/Drag Timeline Scrubbing (Forward & Backward)
   function scrubToClientX(clientX) {
     if (watchingLiveMode) return;
     const dur = getSafeDuration();
@@ -1840,12 +2618,34 @@ function setupCustomYouTubePlayer() {
     isScrubbingTimeline = false;
   });
 
-  // Playback Settings Sheet (Password-Style Pickers)
   gearBtn.addEventListener("click", (e) => {
     e.stopPropagation();
     sheet.classList.toggle("hidden");
   });
   closeSheetBtn.addEventListener("click", () => sheet.classList.add("hidden"));
+
+  // Aspect Ratio Switcher (16:9 Wide / 9:16 Vertical / Auto Fit)
+  document.getElementById("yt-aspect-btn").addEventListener("click", () => {
+    sheet.classList.add("hidden");
+    openCustomPicker(
+      "Select Video Aspect Ratio",
+      "Works in 16:9, 9:16, or any rotation angle:",
+      [
+        { value: "16:9", label: "16:9 Wide Landscape" },
+        { value: "9:16", label: "9:16 Vertical Mobile" },
+        { value: "auto", label: "Auto Fit Any Angle" }
+      ],
+      currentAspectVal,
+      (val, label) => {
+        currentAspectVal = val;
+        container.classList.remove("ratio-9-16", "ratio-auto");
+        if (val === "9:16") container.classList.add("ratio-9-16");
+        if (val === "auto") container.classList.add("ratio-auto");
+        document.getElementById("yt-aspect-btn").textContent = `${val} ▾`;
+        showHud(`Ratio: ${label}`);
+      }
+    );
+  });
 
   document.getElementById("yt-speed-btn").addEventListener("click", () => {
     sheet.classList.add("hidden");
@@ -1924,9 +2724,11 @@ function setupCustomYouTubePlayer() {
     document.getElementById("yt-lock-overlay").classList.add("hidden");
   });
 
-  // Gestures (Double-Tap 10s Seek, Long-Press 2x, Left Brightness, Right Volume)
   function getActiveMedia() {
-    return watchingLiveMode ? document.getElementById("student-board-canvas") : recVid;
+    if (!watchingLiveMode) return recVid;
+    if (studentViewMode === "cam") return document.getElementById("yt-teacher-full-video");
+    const sVid = document.getElementById("student-board-video");
+    return !sVid.classList.contains("hidden") ? sVid : document.getElementById("student-board-canvas");
   }
 
   container.addEventListener("pointerdown", (e) => {
@@ -2007,12 +2809,11 @@ function setupCustomYouTubePlayer() {
   container.addEventListener("pointerup", endTouch);
   container.addEventListener("pointercancel", endTouch);
 
-  // True 16:9 Landscape Fullscreen Toggle
   fsBtn.addEventListener("click", (e) => {
     e.stopPropagation();
     const enteringFull = !container.classList.contains("is-fullscreen");
     container.classList.toggle("is-fullscreen", enteringFull);
-    setNativeLandscape(enteringFull);
+    setNativeLandscape(enteringFull && currentAspectVal !== "9:16");
   });
 }
 
@@ -2065,7 +2866,6 @@ async function renderVideos(filter) {
   const container = document.getElementById("video-list");
   const localVideos = await getAllVideosFromDB();
 
-  // Merge local videos with remote catalog items not already saved locally
   const merged = [...localVideos];
   remoteVideoCatalog.forEach(rem => {
     if (!merged.some(loc => loc.title === rem.title)) {

@@ -91,8 +91,6 @@
     <!-- HOME VIEW -->
     <main id="home-view" class="view active">
       <div class="container">
-
-        <!-- MULTIPLE LIVE STREAMS CONTAINER (PRIME VIDEO STYLE CARDS) -->
         <div id="active-lives-container" class="live-banners-stack"></div>
 
         <div class="section-head">
@@ -114,18 +112,28 @@
         <div class="live-bar">
           <div class="live-status">
             <span class="live-pill">LIVE</span>
+            <span id="live-uptime-badge" class="uptime-badge">00:00:00</span>
             <span id="teacher-live-heading" class="role-label">Teacher Live Studio</span>
           </div>
           <button type="button" id="end-stream-btn" class="btn-end-course">End Stream</button>
         </div>
 
+        <!-- STUDENT SCREEN VIEW MODE SWITCHER (BOARD + CAM / ONLY BOARD / ONLY CAM) -->
+        <div class="view-mode-bar">
+          <span class="vm-label">Broadcast Layout:</span>
+          <button type="button" class="vm-btn active" data-vmode="both">Board + Cam</button>
+          <button type="button" class="vm-btn" data-vmode="board">Only Board</button>
+          <button type="button" class="vm-btn" data-vmode="cam">Only Cam</button>
+        </div>
+
         <div class="live-workspace">
-          <!-- SMART BOARD -->
+          <!-- PRO SMART BOARD (IMAGE IMPORT + 30 SHAPES + 18 PRESETS + PHOTO-EDITOR RESIZE) -->
           <div class="board-section">
             <div class="board-wrap">
-              <canvas id="whiteboard" width="800" height="450"></canvas>
+              <canvas id="whiteboard" width="1280" height="720"></canvas>
+              <input type="file" id="board-image-input" accept="image/*" class="hidden" />
 
-              <!-- Toolbar Row 1: Colors & History -->
+              <!-- Toolbar Row 1: Colors, Edit/Resize & History -->
               <div class="board-tools">
                 <div class="pen-colors">
                   <button type="button" class="swatch active" data-color="#0a0a0a" style="background:#0a0a0a;" title="Black"></button>
@@ -134,9 +142,12 @@
                   <button type="button" class="swatch" data-color="#e60023" style="background:#e60023;" title="Red"></button>
                   <button type="button" class="swatch" data-color="#00a843" style="background:#00a843;" title="Green"></button>
                   <button type="button" class="swatch" data-color="#eab308" style="background:#eab308;" title="Yellow"></button>
+                  <button type="button" class="swatch" data-color="#9333ea" style="background:#9333ea;" title="Purple"></button>
                 </div>
 
                 <div class="board-mini-actions">
+                  <button type="button" id="btn-select-resize" class="btn-ghost-sm" title="Photo-Editor Corner & Vertex Adjust">Adjust / Resize</button>
+                  <button type="button" id="btn-import-board-img" class="btn-ghost-sm" title="Import Image onto Smart Board">+ Image</button>
                   <button type="button" id="btn-undo-board" class="btn-ghost-sm" title="Undo">
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
                   </button>
@@ -149,11 +160,13 @@
                 </div>
               </div>
 
-              <!-- Toolbar Row 2: Password-Style Modal Pickers (No Native Dropdowns) -->
+              <!-- Toolbar Row 2: Tools, All Shapes (30), Board Color & Presets (18) -->
               <div class="board-tools-secondary">
                 <button type="button" id="btn-pick-tool" class="btn-ghost-sm">Tool: Pen ▾</button>
+                <button type="button" id="btn-pick-shapes" class="btn-ghost-sm">All Shapes (30) ▾</button>
                 <button type="button" id="btn-pick-bg" class="btn-ghost-sm">Board Color: White ▾</button>
-                <button type="button" id="btn-pick-preset" class="btn-ghost-sm">Insert Preset ▾</button>
+                <button type="button" id="btn-pick-preset" class="btn-ghost-sm">Presets (18) ▾</button>
+                <button type="button" id="btn-delete-selected" class="btn-ghost-sm hidden" style="color:#dc2626;">Delete Item</button>
                 <button type="button" id="btn-export-board" class="btn-ghost-sm">Save Note</button>
                 <button type="button" id="clear-board-btn" class="btn-ghost-sm">Clear</button>
               </div>
@@ -220,8 +233,8 @@
       <!-- Teacher Floating Draggable & On/Off Camera -->
       <div id="floating-teacher-cam" class="floating-cam">
         <div class="cam-bar" id="cam-drag-handle">
-          <span id="cam-source-label">Teacher Cam</span>
-          <div style="display:flex;gap:4px;">
+          <span id="cam-source-label">Teacher</span>
+          <div style="display:flex;gap:3px;">
             <button type="button" id="toggle-cam-power-btn" class="cam-btn">Off</button>
             <button type="button" id="hide-cam-btn" class="cam-btn">Hide</button>
           </div>
@@ -231,16 +244,22 @@
       <button type="button" id="show-cam-btn" class="show-cam-pill hidden">Show Teacher Cam</button>
     </main>
 
-    <!-- YOUTUBE-STYLE WATCH VIEW (LIVE STREAM & RECORDED LECTURES) -->
+    <!-- YOUTUBE-STYLE WATCH VIEW (WORKS IN 16:9, 9:16 & ANY ANGLE) -->
     <main id="yt-watch-view" class="view live-clean-view">
       <div class="yt-watch-shell">
 
         <!-- Custom Stylish YouTube Player Container -->
         <div id="yt-player-container" class="yt-player-wrap gesture-player">
+          <!-- Mode A: Live Smart Board Video Stream + Canvas Fallback -->
           <div id="yt-live-stage" class="yt-live-stage hidden">
-            <canvas id="student-board-canvas" width="800" height="450" class="yt-board-stage"></canvas>
+            <video id="student-board-video" autoplay playsinline muted class="yt-board-stage"></video>
+            <canvas id="student-board-canvas" width="1280" height="720" class="yt-board-stage hidden"></canvas>
           </div>
 
+          <!-- Mode B: Full-Stage Teacher Camera ("Only Cam" mode) -->
+          <video id="yt-teacher-full-video" autoplay playsinline class="yt-rec-stage hidden"></video>
+
+          <!-- Mode C: Recorded Video Stage -->
           <video id="yt-recorded-video" playsinline preload="metadata" class="yt-rec-stage hidden"></video>
 
           <!-- Center Play/Pause Button -->
@@ -286,18 +305,22 @@
                 <button type="button" id="yt-playback-gear-btn" class="yt-icon-ctrl" aria-label="Playback Settings">
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
                 </button>
-                <button type="button" id="yt-fs-btn" class="yt-icon-ctrl" aria-label="Full Screen 16:9">
+                <button type="button" id="yt-fs-btn" class="yt-icon-ctrl" aria-label="Full Screen">
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
                 </button>
               </div>
             </div>
           </div>
 
-          <!-- Playback Settings Sheet (Uses Password-Style Modal Pickers) -->
+          <!-- Playback Settings Sheet -->
           <div id="yt-settings-sheet" class="yt-settings-sheet hidden">
             <div class="yt-sheet-head">
               <strong>Playback Settings</strong>
               <button type="button" id="yt-close-sheet-btn" class="btn-ghost-sm">Done</button>
+            </div>
+            <div class="yt-sheet-row">
+              <span>Aspect Ratio</span>
+              <button type="button" id="yt-aspect-btn" class="btn-ghost-sm">16:9 Wide ▾</button>
             </div>
             <div class="yt-sheet-row">
               <span>Playback Speed</span>
@@ -322,11 +345,11 @@
           </div>
         </div>
 
-        <!-- Floating Draggable & Hideable Teacher Camera -->
-        <div id="student-floating-cam" class="floating-cam hidden">
+        <!-- TECHNO GAMERZ STYLE FLOATING TEACHER CAM (DRAGGABLE & HIDEABLE ANYWHERE ON SCREEN) -->
+        <div id="student-floating-cam" class="floating-cam student-mini-pip hidden">
           <div class="cam-bar" id="student-cam-drag-handle">
-            <span>Teacher Cam</span>
-            <button type="button" id="student-hide-cam-btn" class="cam-btn">Off</button>
+            <span>Teacher</span>
+            <button type="button" id="student-hide-cam-btn" class="cam-btn">Hide</button>
           </div>
           <video id="student-face-video" autoplay playsinline></video>
         </div>
@@ -484,9 +507,7 @@
     </nav>
   </div>
 
-  <!-- ===================================================================== -->
-  <!-- CUSTOM PASSWORD-STYLE OPTION PICKER MODAL (REPLACES ALL DROPDOWNS)    -->
-  <!-- ===================================================================== -->
+  <!-- CUSTOM PASSWORD-STYLE OPTION PICKER MODAL -->
   <div id="custom-picker-modal" class="modal hidden">
     <div class="modal-card">
       <h3 id="picker-modal-title">Select Option</h3>
@@ -516,7 +537,7 @@
   <div id="live-title-modal" class="modal hidden">
     <div class="modal-card">
       <h3>Start Live Stream</h3>
-      <p class="hint">Set live headline and thumbnail for the Home Screen:</p>
+      <p class="hint">Supports continuous 24-hour live streaming & recording:</p>
       <div class="field">
         <label for="custom-live-title-input">Live Title *</label>
         <input type="text" id="custom-live-title-input" value="Sony Mam Live" placeholder="e.g. Sony Mam Live" required />
@@ -545,10 +566,11 @@
     </div>
   </div>
 
-  <!-- MODAL: UPLOAD VIDEO (NO NATIVE SELECT) -->
+  <!-- MODAL: UPLOAD VIDEO (SUPPORTS UP TO 24-HOUR LECTURES) -->
   <div id="upload-modal" class="modal hidden">
     <div class="modal-card">
       <h3>Upload Video Lecture</h3>
+      <p class="hint">Supports long lectures up to 24 hours.</p>
       <div class="field">
         <label for="vid-title">Lecture Title *</label>
         <input type="text" id="vid-title" placeholder="Enter lecture title" required />
@@ -576,7 +598,7 @@
     </div>
   </div>
 
-  <!-- MODAL: CREATE CUSTOM POLL (NO NATIVE SELECT) -->
+  <!-- MODAL: CREATE CUSTOM POLL -->
   <div id="poll-modal" class="modal hidden">
     <div class="modal-card">
       <h3>Create Custom Poll</h3>
