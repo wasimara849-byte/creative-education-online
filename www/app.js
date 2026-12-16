@@ -1100,6 +1100,55 @@ function startUptimeCounter() {
   }, 1000);
 }
 
+let compositeCanvas = null;
+let compositeRaf = null;
+
+function startCompositeStream() {
+  if (!compositeCanvas) {
+    compositeCanvas = document.createElement("canvas");
+    compositeCanvas.width = 1280;
+    compositeCanvas.height = 720;
+  }
+  const ctx = compositeCanvas.getContext("2d");
+  const boardEl = document.getElementById("whiteboard");
+  const camVid = document.getElementById("teacher-video");
+
+  function drawFrame() {
+    ctx.fillStyle = "#000000";
+    ctx.fillRect(0, 0, 1280, 720);
+
+    if (studentViewMode === "cam") {
+      if (camVid && camVid.readyState >= 2) {
+        ctx.drawImage(camVid, 0, 0, 1280, 720);
+      }
+    } else if (studentViewMode === "board") {
+      if (boardEl) ctx.drawImage(boardEl, 0, 0, 1280, 720);
+    } else {
+      // Board + Cam (Techno Gamerz Style Picture-in-Picture inside Stream)
+      if (boardEl) ctx.drawImage(boardEl, 0, 0, 1280, 720);
+      if (camVid && camVid.readyState >= 2) {
+        const pipW = 300, pipH = 220;
+        const pipX = 1280 - pipW - 24, pipY = 24;
+        ctx.save();
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 6;
+        ctx.strokeRect(pipX, pipY, pipW, pipH);
+        ctx.drawImage(camVid, pipX, pipY, pipW, pipH);
+        ctx.restore();
+      }
+    }
+    compositeRaf = requestAnimationFrame(drawFrame);
+  }
+  cancelAnimationFrame(compositeRaf);
+  drawFrame();
+
+  const videoStream = compositeCanvas.captureStream(24);
+  if (liveStream && liveStream.getAudioTracks().length > 0) {
+    videoStream.addTrack(liveStream.getAudioTracks()[0]);
+  }
+  return videoStream;
+}
+
 async function startTeacherLiveBroadcast(liveTitle, thumbUrl) {
   isTeacher = true;
   studentViewMode = "both";
@@ -1124,18 +1173,20 @@ async function startTeacherLiveBroadcast(liveTitle, thumbUrl) {
   if (navigator.mediaDevices) {
     try {
       liveStream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 24 } },
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, sampleRate: 48000, channelCount: 1 }
+        video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 360 } },
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
       });
       const tVid = document.getElementById("teacher-video");
       tVid.srcObject = liveStream;
       tVid.muted = true;
-      tVid.volume = 0;
-      startAutoRecording(liveStream);
+      await tVid.play().catch(() => {});
     } catch (err) {
-      appendChatMessage("System", "Camera/Mic permission required. You can also link a 2nd Phone Cam.", true);
+      appendChatMessage("System", "Camera/Mic permission required.", true);
     }
   }
+
+  const mixedBroadcastStream = startCompositeStream();
+  startAutoRecording(mixedBroadcastStream);
 
   if (typeof Peer !== "undefined") {
     if (mainPeer) mainPeer.destroy();
@@ -1150,13 +1201,6 @@ async function startTeacherLiveBroadcast(liveTitle, thumbUrl) {
     };
     renderLiveBannersStack();
 
-    clearInterval(boardHeartbeatTimer);
-    boardHeartbeatTimer = setInterval(() => {
-      if (isTeacher && studentDataConnections.length > 0) {
-        syncBoardStateToStudents();
-      }
-    }, 1000);
-
     mainPeer.on("connection", (conn) => {
       studentDataConnections.push(conn);
       conn.on("data", (data) => {
@@ -1166,18 +1210,11 @@ async function startTeacherLiveBroadcast(liveTitle, thumbUrl) {
           if (!connectedStudents.some(s => s.peerId === data.peerId)) {
             connectedStudents.push({ name: data.name, roll: data.roll, peerId: data.peerId, camOn: false });
             renderStudentCamsList();
-            appendChatMessage("System", `${data.name} (${data.roll}) joined the stream.`, true);
+            appendChatMessage("System", `${data.name} (${data.roll}) joined.`, true);
           }
           conn.send({ type: "LIVE_STATUS", live: true, title: currentLiveTitle, teacher: currentUser.name, thumb: currentLiveThumb });
-          conn.send({ type: "VIEW_MODE", mode: studentViewMode });
-          conn.send({ type: "FULL_BOARD_SYNC", bg: boardBg, items: getCleanBoardItems() });
-          syncTeacherCamLayoutToStudents();
-
-          // Single clean WebRTC call for Teacher Camera + Audio
-          if (liveStream) {
-            const camCall = mainPeer.call(data.peerId, liveStream);
-            if (camCall) activeStudentCamCalls.push(camCall);
-          }
+          const camCall = mainPeer.call(data.peerId, mixedBroadcastStream);
+          if (camCall) activeStudentCamCalls.push(camCall);
         } else if (data.type === "CHAT") {
           appendChatMessage(data.sender, data.text, false);
           broadcastToStudents(data);
@@ -1185,7 +1222,6 @@ async function startTeacherLiveBroadcast(liveTitle, thumbUrl) {
           if (!raisedHands.some(h => h.roll === data.roll)) {
             raisedHands.push({ name: data.name, roll: data.roll });
             renderRaiseHandList();
-            appendChatMessage("System", `${data.name} raised their hand.`, true);
           }
         } else if (data.type === "POLL_ANSWER") {
           if (currentPoll && data.idx === currentPoll.correct) {
@@ -1197,132 +1233,37 @@ async function startTeacherLiveBroadcast(liveTitle, thumbUrl) {
   }
 }
 
-function getCleanBoardItems() {
-  return JSON.parse(JSON.stringify(boardPages[currentPageIdx] || []));
-}
-
-function broadcastToStudents(payload) {
-  studentDataConnections.forEach(c => {
-    if (c.open) c.send(payload);
-  });
-}
-
-function syncBoardStateToStudents() {
-  broadcastToStudents({
-    type: "FULL_BOARD_SYNC",
-    bg: boardBg,
-    items: getCleanBoardItems()
-  });
-}
-
-function syncTeacherCamLayoutToStudents() {
-  if (!isTeacher) return;
-  const tCam = document.getElementById("floating-teacher-cam");
-  if (!tCam) return;
-  broadcastToStudents({
-    type: "CAM_LAYOUT",
-    left: tCam.style.left || "",
-    right: tCam.style.right || "14px",
-    top: tCam.style.top || "64px",
-    width: tCam.style.width || "112px",
-    height: tCam.style.height || "110px"
-  });
-}
-
-// =========================================================================
-// STUDENT LIVE WATCH VIEW (GUARANTEED SMART BOARD + SIDE FLOATING CAM + ONLY CAM)
-// =========================================================================
-function applyStudentViewMode(mode) {
-  studentViewMode = mode;
-  const liveStage = document.getElementById("yt-live-stage");
-  const camOnlyStage = document.getElementById("yt-cam-only-stage");
-  const fullCamVid = document.getElementById("yt-teacher-full-video");
-  const waitMsg = document.getElementById("yt-cam-waiting-msg");
-  const floatingCam = document.getElementById("student-floating-cam");
-  const showCamPill = document.getElementById("student-show-cam-pill");
-  const faceVid = document.getElementById("student-face-video");
-
-  if (mode === "board") {
-    liveStage.classList.remove("hidden");
-    camOnlyStage.classList.add("hidden");
-    floatingCam.classList.add("hidden");
-    showCamPill.classList.add("hidden");
-    if (window.activeTeacherStream) {
-      faceVid.srcObject = window.activeTeacherStream;
-      faceVid.muted = false;
-      faceVid.play().catch(() => {});
-    }
-  } else if (mode === "cam") {
-    // Only Teacher Camera full screen (No black screen!)
-    liveStage.classList.add("hidden");
-    camOnlyStage.classList.remove("hidden");
-    floatingCam.classList.add("hidden");
-    showCamPill.classList.add("hidden");
-
-    const streamToUse = window.activeTeacherStream || faceVid.srcObject;
-    if (streamToUse) {
-      waitMsg.classList.add("hidden");
-      fullCamVid.srcObject = streamToUse;
-      fullCamVid.muted = false;
-      fullCamVid.volume = 1.0;
-      fullCamVid.play().catch(() => {});
-    } else {
-      waitMsg.classList.remove("hidden");
-    }
-  } else {
-    // Techno Gamerz layout: Smart Board fills main screen + Side Floating Teacher Cam
-    liveStage.classList.remove("hidden");
-    camOnlyStage.classList.add("hidden");
-    floatingCam.classList.remove("hidden");
-    showCamPill.classList.add("hidden");
-
-    const streamToUse = window.activeTeacherStream || fullCamVid.srcObject;
-    if (streamToUse) {
-      faceVid.srcObject = streamToUse;
-      faceVid.muted = false;
-      faceVid.volume = 1.0;
-      faceVid.play().catch(() => {});
-    }
-  }
-}
+function getCleanBoardItems() { return JSON.parse(JSON.stringify(boardPages[currentPageIdx] || [])); }
+function broadcastToStudents(payload) { studentDataConnections.forEach(c => { if (c.open) c.send(payload); }); }
+function syncBoardStateToStudents() {}
+function syncTeacherCamLayoutToStudents() {}
+function applyStudentViewMode(mode) { studentViewMode = mode; }
 
 function joinLiveAsStudent(targetRoomId) {
   isTeacher = false;
   watchingLiveMode = true;
-  studentViewMode = "both";
   enterDistractionFreeView("yt-watch-view");
 
-  document.getElementById("yt-live-stage").classList.remove("hidden");
-  document.getElementById("yt-cam-only-stage").classList.add("hidden");
+  document.getElementById("yt-live-stage").classList.add("hidden");
+  document.getElementById("yt-cam-only-stage").classList.remove("hidden");
   document.getElementById("yt-recorded-video").classList.add("hidden");
   document.getElementById("yt-center-play-btn").classList.add("hidden");
   document.getElementById("yt-mini-play-btn").classList.add("hidden");
   document.getElementById("yt-time-display").classList.add("hidden");
   document.getElementById("yt-live-badge").classList.remove("hidden");
-  document.getElementById("yt-cam-pill-btn").classList.remove("hidden");
+  document.getElementById("yt-cam-pill-btn").classList.add("hidden");
   document.getElementById("yt-hand-pill-btn").classList.remove("hidden");
   document.getElementById("yt-bookmark-pill-btn").classList.add("hidden");
   document.getElementById("yt-bookmarks-bar").classList.add("hidden");
   document.getElementById("yt-up-next-section").classList.add("hidden");
+  document.getElementById("student-floating-cam").classList.add("hidden");
+  document.getElementById("student-show-cam-pill").classList.add("hidden");
   document.getElementById("yt-chat-heading").textContent = "Live chat";
 
   document.getElementById("yt-timeline-fill").style.width = "100%";
   document.getElementById("yt-timeline-thumb").style.left = "100%";
-
-  // Side floating camera visible immediately
-  document.getElementById("student-floating-cam").classList.remove("hidden");
-  document.getElementById("student-show-cam-pill").classList.add("hidden");
-
   document.getElementById("yt-watch-title").textContent = currentLiveTitle;
   document.getElementById("yt-watch-meta").textContent = "Creative Education Online • Live Stream";
-
-  const sCanvas = document.getElementById("student-board-canvas");
-  renderBoardItemsOnCanvas(sCanvas, "white", [], -1);
-
-  if (typeof Peer === "undefined") {
-    appendChatMessage("System", "Internet connection required for live stream.", true);
-    return;
-  }
 
   if (mainPeer) mainPeer.destroy();
   mainPeer = new Peer(PEER_CONFIG);
@@ -1335,23 +1276,6 @@ function joinLiveAsStudent(targetRoomId) {
     conn.on("data", (data) => {
       if (data.type === "CHAT") appendChatMessage(data.sender, data.text, false);
       if (data.type === "CHAT_LOCK") chatLocked = data.locked;
-      if (data.type === "VIEW_MODE") applyStudentViewMode(data.mode);
-      if (data.type === "CAM_LAYOUT") {
-        const sCam = document.getElementById("student-floating-cam");
-        if (sCam) {
-          sCam.style.left = data.left;
-          sCam.style.right = data.right;
-          sCam.style.top = data.top;
-          sCam.style.width = data.width;
-          sCam.style.height = data.height;
-        }
-      }
-      if (data.type === "FULL_BOARD_SYNC") {
-        renderBoardItemsOnCanvas(sCanvas, data.bg, data.items, -1);
-      }
-      if (data.type === "LASER_PING") {
-        flashLaserDot(sCanvas, data.x, data.y);
-      }
       if (data.type === "POLL_START") renderStudentPoll(data.poll);
       if (data.type === "POLL_END") renderLeaderboardFromHost(data.results);
       if (data.type === "TOGGLE_MY_CAM") handleStudentCamPermission(data.camOn, targetRoomId);
@@ -1359,7 +1283,6 @@ function joinLiveAsStudent(targetRoomId) {
         alert("The teacher has ended this live stream.");
         watchingLiveMode = false;
         setNativeLandscape(false);
-        document.getElementById("student-floating-cam").classList.add("hidden");
         delete discoveredLives[targetRoomId];
         renderLiveBannersStack();
         exitDistractionFreeView();
@@ -1370,22 +1293,12 @@ function joinLiveAsStudent(targetRoomId) {
   mainPeer.on("call", (call) => {
     call.answer();
     call.on("stream", (incomingStream) => {
-      window.activeTeacherStream = incomingStream;
       document.getElementById("yt-cam-waiting-msg").classList.add("hidden");
-
-      const faceVid = document.getElementById("student-face-video");
-      faceVid.srcObject = incomingStream;
-      faceVid.muted = false;
-      faceVid.volume = 1.0;
-      faceVid.play().catch(() => {});
-
       const fullVid = document.getElementById("yt-teacher-full-video");
       fullVid.srcObject = incomingStream;
       fullVid.muted = false;
       fullVid.volume = 1.0;
-      if (studentViewMode === "cam") {
-        fullVid.play().catch(() => {});
-      }
+      fullVid.play().catch(() => {});
     });
   });
 }
