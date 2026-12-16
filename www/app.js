@@ -1,4 +1,20 @@
-const LIVE_ROOM_ID = "ceo-live-room-main";
+const LIVE_SLOTS = [
+  "ceo-live-slot-1",
+  "ceo-live-slot-2",
+  "ceo-live-slot-3",
+  "ceo-live-slot-4",
+  "ceo-live-slot-5"
+];
+
+const PEER_CONFIG = {
+  config: {
+    iceServers: [
+      { urls: "stun:stun.l.google.com:19302" },
+      { urls: "stun:stun1.l.google.com:19302" },
+      { urls: "stun:stun2.l.google.com:19302" }
+    ]
+  }
+};
 
 let teacherPassword = localStorage.getItem("ceo_teacher_pass") || "SonyPhuphi";
 let currentUser = JSON.parse(localStorage.getItem("ceo_user")) || null;
@@ -12,7 +28,16 @@ let chatLocked = false;
 let currentFilter = "All";
 let currentLiveTitle = "Sony Mam Live";
 let currentLiveThumb = null;
+let activeRoomId = null;
 let watchingLiveMode = false;
+let discoveredLives = {};
+let remoteVideoCatalog = [];
+
+// Picker Values (Replaces all <select> tags)
+let uploadSubjectVal = "Mathematics";
+let pollCorrectVal = 0;
+let baseSpeed = 1.0;
+let currentQualityVal = "720p";
 
 // Smart Board Pro State
 let penColor = "#0a0a0a";
@@ -22,12 +47,15 @@ let boardPages = [[]];
 let redoPages = [[]];
 let currentPageIdx = 0;
 
-// Live Stream & PeerJS State
+// Live Stream, Recording & WebRTC Calls
 let liveStream = null;
 let mediaRecorder = null;
 let recordedChunks = [];
+let recStartTime = 0;
 let mainPeer = null;
+let catalogPeer = null;
 let studentDataConnections = [];
+let activeStudentMediaCalls = [];
 let hostPairCode = null;
 let connectedStudents = [];
 let raisedHands = [];
@@ -37,11 +65,11 @@ let pollStartTime = 0;
 let pollAnswers = [];
 let currentPoll = null;
 
-// IndexedDB for Videos + Thumbnails + Delete
+// IndexedDB
 let db = null;
 function initDB() {
   return new Promise((resolve) => {
-    const req = indexedDB.open("CEO_VideosDB_v4", 1);
+    const req = indexedDB.open("CEO_VideosDB_v5", 1);
     req.onupgradeneeded = (e) => {
       const database = e.target.result;
       if (!database.objectStoreNames.contains("videos")) {
@@ -113,6 +141,30 @@ document.addEventListener("DOMContentLoaded", async () => {
   renderStudentCamsList();
 });
 
+// =========================================================================
+// PASSWORD-STYLE CUSTOM OPTION PICKER (NO NATIVE ANDROID DROPDOWNS)
+// =========================================================================
+function openCustomPicker(title, hint, options, currentVal, onSelect) {
+  document.getElementById("picker-modal-title").textContent = title;
+  document.getElementById("picker-modal-hint").textContent = hint;
+  const list = document.getElementById("picker-options-list");
+  list.innerHTML = "";
+
+  options.forEach(opt => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "picker-option-item" + (String(opt.value) === String(currentVal) ? " selected" : "");
+    btn.innerHTML = `<span>${opt.label}</span><span>${String(opt.value) === String(currentVal) ? "✓" : ""}</span>`;
+    btn.addEventListener("click", () => {
+      closeModal("custom-picker-modal");
+      onSelect(opt.value, opt.label);
+    });
+    list.appendChild(btn);
+  });
+
+  openModal("custom-picker-modal");
+}
+
 function updateGestureUI(showToast) {
   const btn = document.getElementById("gesture-toggle-btn");
   const desc = document.getElementById("gesture-sub-desc");
@@ -144,6 +196,8 @@ function updateGestureUI(showToast) {
 }
 
 function bindAllEvents() {
+  document.getElementById("close-custom-picker-btn").addEventListener("click", () => closeModal("custom-picker-modal"));
+
   // 1. Google Sign-In
   document.getElementById("google-signin-btn").addEventListener("click", openGooglePicker);
   document.getElementById("close-picker-btn").addEventListener("click", () => closeModal("google-picker-modal"));
@@ -180,7 +234,10 @@ function bindAllEvents() {
   });
 
   // 2. Navigation
-  document.getElementById("nav-home").addEventListener("click", () => switchView("home-view", "nav-home"));
+  document.getElementById("nav-home").addEventListener("click", () => {
+    switchView("home-view", "nav-home");
+    discoverAllLiveRoomsAndCatalog();
+  });
   document.getElementById("nav-profile").addEventListener("click", () => switchView("profile-view", "nav-profile"));
   document.getElementById("settings-btn").addEventListener("click", () => switchView("settings-view", null));
   document.getElementById("logout-btn").addEventListener("click", () => {
@@ -273,17 +330,28 @@ function bindAllEvents() {
     startTeacherLiveBroadcast(currentLiveTitle, currentLiveThumb);
   });
 
-  // Join Live from Prime Banner
-  document.getElementById("join-prime-live-btn").addEventListener("click", () => {
-    if (isTeacher) enterDistractionFreeView("teacher-live-view");
-    else joinLiveAsStudent();
+  // Custom Picker for Upload Subject
+  document.getElementById("btn-pick-upload-subject").addEventListener("click", () => {
+    openCustomPicker(
+      "Select Lecture Subject",
+      "Choose category for this video:",
+      [
+        { value: "Mathematics", label: "Mathematics" },
+        { value: "Science", label: "Science" },
+        { value: "Live Replay", label: "Live Replay" }
+      ],
+      uploadSubjectVal,
+      (val, label) => {
+        uploadSubjectVal = val;
+        document.getElementById("upload-subject-label").textContent = label;
+      }
+    );
   });
 
-  // 4. Upload Video Modal
+  // Upload Video Modal
   document.getElementById("cancel-upload-btn").addEventListener("click", () => closeModal("upload-modal"));
   document.getElementById("confirm-upload-btn").addEventListener("click", async () => {
     const title = document.getElementById("vid-title").value.trim();
-    const subject = document.getElementById("vid-subject").value;
     const thumbFile = document.getElementById("vid-thumb").files[0];
     const fileInput = document.getElementById("vid-file");
     const file = fileInput.files[0];
@@ -296,9 +364,10 @@ function bindAllEvents() {
     const thumbUrl = await fileToDataURL(thumbFile);
     await saveVideoToDB({
       title,
-      subject,
+      subject: uploadSubjectVal,
       thumb: thumbUrl,
       blob: file,
+      duration: 0,
       date: new Date().toLocaleDateString("en-US")
     });
 
@@ -311,7 +380,7 @@ function bindAllEvents() {
     renderVideos(currentFilter);
   });
 
-  // 5. End Stream (Yes / No Confirmation) & YouTube Watch Back
+  // End Stream (Yes / No Confirmation)
   document.getElementById("end-stream-btn").addEventListener("click", () => openModal("end-stream-modal"));
   document.getElementById("cancel-end-no-btn").addEventListener("click", () => closeModal("end-stream-modal"));
   document.getElementById("confirm-end-yes-btn").addEventListener("click", () => {
@@ -319,6 +388,7 @@ function bindAllEvents() {
     finalizeEndStreamForTeacher();
   });
 
+  // YouTube Back to Home
   document.getElementById("yt-back-home-btn").addEventListener("click", () => {
     const recVid = document.getElementById("yt-recorded-video");
     recVid.pause();
@@ -328,9 +398,12 @@ function bindAllEvents() {
       mainPeer = null;
     }
     watchingLiveMode = false;
+    setNativeLandscape(false);
+    document.getElementById("yt-player-container").classList.remove("is-fullscreen");
     document.getElementById("student-floating-cam").classList.add("hidden");
     document.getElementById("student-show-cam-pill").classList.add("hidden");
     exitDistractionFreeView();
+    discoverAllLiveRoomsAndCatalog();
   });
 
   // Teacher Floating Cam On/Off & Hide/Show
@@ -371,7 +444,7 @@ function bindAllEvents() {
     pill.classList.toggle("hidden", isHidden);
   });
 
-  // Smart Board Controls
+  // Smart Board Swatches & Custom Password-Style Pickers
   document.querySelectorAll(".swatch").forEach(sw => {
     sw.addEventListener("click", () => {
       document.querySelectorAll(".swatch").forEach(s => s.classList.remove("active"));
@@ -379,26 +452,70 @@ function bindAllEvents() {
       penColor = sw.getAttribute("data-color");
       if (toolMode === "eraser") {
         toolMode = "pen";
-        document.getElementById("tool-mode-select").value = "pen";
+        document.getElementById("btn-pick-tool").textContent = "Tool: Pen ▾";
       }
     });
   });
 
-  document.getElementById("tool-mode-select").addEventListener("change", (e) => {
-    toolMode = e.target.value;
+  document.getElementById("btn-pick-tool").addEventListener("click", () => {
+    openCustomPicker(
+      "Select Smart Board Tool",
+      "Choose a pen, laser pointer, shape, or eraser:",
+      [
+        { value: "pen", label: "Pen (Freehand)" },
+        { value: "highlighter", label: "Highlighter Marker" },
+        { value: "laser", label: "Laser Pointer" },
+        { value: "line", label: "Shape: Straight Line" },
+        { value: "arrow", label: "Shape: Arrow" },
+        { value: "rect", label: "Shape: Rectangle" },
+        { value: "circle", label: "Shape: Circle" },
+        { value: "triangle", label: "Shape: Triangle" },
+        { value: "eraser", label: "Eraser" }
+      ],
+      toolMode,
+      (val, label) => {
+        toolMode = val;
+        document.getElementById("btn-pick-tool").textContent = `${label.split(" ")[0]} ▾`;
+      }
+    );
   });
 
-  document.getElementById("bg-preset-select").addEventListener("change", (e) => {
-    boardBg = e.target.value;
-    redrawSmartBoard();
-    syncBoardStateToStudents();
+  document.getElementById("btn-pick-bg").addEventListener("click", () => {
+    openCustomPicker(
+      "Select Board Color",
+      "Choose the background color and grid style:",
+      [
+        { value: "white", label: "Board Color: White" },
+        { value: "black", label: "Board Color: Black" },
+        { value: "grid", label: "Board Color: Graph Grid" },
+        { value: "ruled", label: "Board Color: Ruled Lines" },
+        { value: "dots", label: "Board Color: Dotted" }
+      ],
+      boardBg,
+      (val, label) => {
+        boardBg = val;
+        document.getElementById("btn-pick-bg").textContent = `${label} ▾`;
+        redrawSmartBoard();
+        syncBoardStateToStudents();
+      }
+    );
   });
 
-  document.getElementById("board-preset-select").addEventListener("change", (e) => {
-    const val = e.target.value;
-    if (!val) return;
-    insertBoardPreset(val);
-    e.target.value = "";
+  document.getElementById("btn-pick-preset").addEventListener("click", () => {
+    openCustomPicker(
+      "Insert Diagram Preset",
+      "Add a ready-made math or science diagram:",
+      [
+        { value: "axis", label: "X-Y Coordinate Axis" },
+        { value: "venn", label: "Venn Diagram" },
+        { value: "table", label: "2-Column Comparison Table" },
+        { value: "geo", label: "Geometry Triangle + Circle" }
+      ],
+      "",
+      (val) => {
+        insertBoardPreset(val);
+      }
+    );
   });
 
   document.getElementById("btn-undo-board").addEventListener("click", () => {
@@ -454,7 +571,7 @@ function bindAllEvents() {
     syncBoardStateToStudents();
   });
 
-  // Teacher Action Buttons
+  // Teacher Controls
   document.getElementById("btn-2nd-cam").addEventListener("click", openHostCamPairing);
   document.getElementById("btn-open-poll").addEventListener("click", () => openModal("poll-modal"));
   document.getElementById("btn-quick-quiz").addEventListener("click", () => {
@@ -486,6 +603,25 @@ function bindAllEvents() {
     const notice = chatLocked ? "Teacher locked the chat." : "Teacher unlocked the chat.";
     appendChatMessage("System", notice, true);
     broadcastToStudents({ type: "CHAT_LOCK", locked: chatLocked });
+  });
+
+  // Poll Correct Answer Picker
+  document.getElementById("btn-pick-poll-correct").addEventListener("click", () => {
+    openCustomPicker(
+      "Select Correct Answer",
+      "Choose which option is correct:",
+      [
+        { value: 0, label: "Correct Answer: Option A" },
+        { value: 1, label: "Correct Answer: Option B" },
+        { value: 2, label: "Correct Answer: Option C" },
+        { value: 3, label: "Correct Answer: Option D" }
+      ],
+      pollCorrectVal,
+      (val, label) => {
+        pollCorrectVal = parseInt(val, 10);
+        document.getElementById("poll-correct-label").textContent = label;
+      }
+    );
   });
 
   // Student Action Pills
@@ -597,7 +733,8 @@ function enterMainApp() {
   document.getElementById("profile-email").textContent = currentUser.email;
   document.getElementById("profile-roll").textContent = currentUser.roll;
   document.getElementById("profile-avatar").textContent = currentUser.name[0].toUpperCase();
-  discoverLiveClassForStudents();
+  startCatalogHostNode();
+  discoverAllLiveRoomsAndCatalog();
 }
 
 function switchView(viewId, navId) {
@@ -631,29 +768,173 @@ function closeModal(id) {
   document.getElementById(id).classList.add("hidden");
 }
 
-function showPrimeLiveBanner(title, desc, thumbUrl) {
-  const banner = document.getElementById("prime-live-banner");
-  const thumbImg = document.getElementById("prime-banner-thumb");
-  document.getElementById("prime-live-title").textContent = title;
-  if (desc) document.getElementById("prime-live-subtitle").textContent = desc;
-  if (thumbUrl) {
-    thumbImg.src = thumbUrl;
-    thumbImg.classList.remove("hidden");
-  } else {
-    thumbImg.classList.add("hidden");
+// Hardware 16:9 Landscape Rotation Helper
+function setNativeLandscape(enable) {
+  if (window.NativeScreen && typeof window.NativeScreen.setLandscape === "function") {
+    window.NativeScreen.setLandscape(Boolean(enable));
   }
-  banner.classList.remove("hidden");
+  if (screen.orientation && screen.orientation.lock && enable) {
+    screen.orientation.lock("landscape").catch(() => {});
+  } else if (screen.orientation && screen.orientation.unlock && !enable) {
+    try { screen.orientation.unlock(); } catch (_) {}
+  }
 }
 
-function hidePrimeLiveBanner() {
-  document.getElementById("prime-live-banner").classList.add("hidden");
+// =========================================================================
+// MULTI-SLOT LIVE ROOMS + CROSS-PHONE RECORDED LECTURES SYNC
+// =========================================================================
+function claimFreeLiveSlot() {
+  return new Promise((resolve) => {
+    let idx = 0;
+    function tryNext() {
+      if (idx >= LIVE_SLOTS.length) {
+        // Fallback unique slot if all 5 busy
+        resolve(new Peer("ceo-live-custom-" + Math.floor(100 + Math.random() * 900), PEER_CONFIG));
+        return;
+      }
+      const slotId = LIVE_SLOTS[idx++];
+      const p = new Peer(slotId, PEER_CONFIG);
+      p.on("open", () => resolve(p));
+      p.on("error", () => {
+        try { p.destroy(); } catch (_) {}
+        tryNext();
+      });
+    }
+    tryNext();
+  });
 }
 
-// TEACHER LIVE BROADCAST
+// Share local recorded videos with other phones automatically
+function startCatalogHostNode() {
+  if (typeof Peer === "undefined" || catalogPeer) return;
+  catalogPeer = new Peer("ceo-catalog-host", PEER_CONFIG);
+  catalogPeer.on("connection", (conn) => {
+    conn.on("data", async (data) => {
+      if (data.type === "GET_CATALOG") {
+        const localVids = await getAllVideosFromDB();
+        const metaList = localVids.map(v => ({
+          id: v.id,
+          title: v.title,
+          subject: v.subject,
+          thumb: v.thumb || null,
+          duration: v.duration || 0,
+          date: v.date,
+          isRemote: true
+        }));
+        conn.send({ type: "CATALOG_LIST", items: metaList });
+      } else if (data.type === "FETCH_VIDEO_BLOB") {
+        const localVids = await getAllVideosFromDB();
+        const found = localVids.find(v => v.id === data.videoId);
+        if (found && found.blob) {
+          const buf = await found.blob.arrayBuffer();
+          conn.send({
+            type: "VIDEO_BLOB_DATA",
+            videoId: found.id,
+            title: found.title,
+            subject: found.subject,
+            thumb: found.thumb,
+            duration: found.duration || 0,
+            date: found.date,
+            buffer: buf,
+            mime: found.blob.type || "video/webm"
+          });
+        }
+      }
+    });
+  });
+  catalogPeer.on("error", () => {
+    // Another device already holds catalog host; students will read from it
+    catalogPeer = null;
+  });
+}
+
+function discoverAllLiveRoomsAndCatalog() {
+  if (typeof Peer === "undefined") return;
+  discoveredLives = {};
+  renderLiveBannersStack();
+
+  const probe = new Peer(PEER_CONFIG);
+  probe.on("open", () => {
+    // 1. Probe all 5 Live Slots for Multiple Live Streams
+    LIVE_SLOTS.forEach(slotId => {
+      if (slotId === activeRoomId) return;
+      const conn = probe.connect(slotId);
+      conn.on("open", () => conn.send({ type: "PING_LIVE" }));
+      conn.on("data", (data) => {
+        if (data.type === "LIVE_STATUS" && data.live) {
+          discoveredLives[slotId] = {
+            roomId: slotId,
+            title: data.title,
+            teacher: data.teacher,
+            thumb: data.thumb || null
+          };
+          renderLiveBannersStack();
+        }
+      });
+    });
+
+    // 2. Fetch Recorded Lectures Catalog from Host Phone
+    const catConn = probe.connect("ceo-catalog-host");
+    catConn.on("open", () => catConn.send({ type: "GET_CATALOG" }));
+    catConn.on("data", (data) => {
+      if (data.type === "CATALOG_LIST") {
+        remoteVideoCatalog = data.items || [];
+        renderVideos(currentFilter);
+      }
+    });
+  });
+}
+
+function renderLiveBannersStack() {
+  const container = document.getElementById("active-lives-container");
+  if (!container) return;
+  const rooms = Object.values(discoveredLives);
+  if (!rooms.length) {
+    container.innerHTML = "";
+    return;
+  }
+
+  container.innerHTML = rooms.map(room => `
+    <div class="prime-hero">
+      ${room.thumb ? `<img src="${room.thumb}" class="prime-thumb-bg" alt="Live Thumbnail" />` : ""}
+      <div class="prime-hero-overlay">
+        <div class="prime-badges">
+          <span class="prime-live-tag"><span class="pulse-dot"></span> LIVE NOW</span>
+          <span class="prime-sub-tag">Creative Education Prime Live</span>
+        </div>
+        <h2 class="prime-title">${room.title}</h2>
+        <p class="prime-desc">Educator: ${room.teacher} • Tap below to enter live class</p>
+        <div class="prime-actions">
+          <button type="button" class="btn-prime-watch" onclick="joinSpecificLiveRoom('${room.roomId}')">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+            Watch Live Now
+          </button>
+        </div>
+      </div>
+    </div>
+  `).join("");
+}
+
+window.joinSpecificLiveRoom = function(roomId) {
+  if (isTeacher && roomId === activeRoomId) {
+    enterDistractionFreeView("teacher-live-view");
+    return;
+  }
+  const room = discoveredLives[roomId];
+  if (room) {
+    currentLiveTitle = room.title;
+    currentLiveThumb = room.thumb;
+  }
+  joinLiveAsStudent(roomId);
+};
+
+// TEACHER LIVE BROADCAST (CLEAR VOICE + BALANCED VIDEO)
 async function startTeacherLiveBroadcast(liveTitle, thumbUrl) {
   isTeacher = true;
   connectedStudents = [];
   raisedHands = [];
+  activeStudentMediaCalls = [];
+  studentDataConnections = [];
   boardPages = [[]];
   redoPages = [[]];
   currentPageIdx = 0;
@@ -662,26 +943,38 @@ async function startTeacherLiveBroadcast(liveTitle, thumbUrl) {
   renderStudentCamsList();
   renderRaiseHandList();
 
-  showPrimeLiveBanner(liveTitle, `Hosted by ${currentUser.name} • Live Stream Active`, thumbUrl);
   enterDistractionFreeView("teacher-live-view");
   document.getElementById("teacher-live-heading").textContent = liveTitle;
 
   if (navigator.mediaDevices) {
     try {
       liveStream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } },
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+        video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 20, max: 24 } },
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, sampleRate: 48000, channelCount: 1 }
       });
-      document.getElementById("teacher-video").srcObject = liveStream;
+      const tVid = document.getElementById("teacher-video");
+      tVid.srcObject = liveStream;
+      tVid.muted = true;
+      tVid.volume = 0;
       startAutoRecording(liveStream);
     } catch (err) {
-      appendChatMessage("System", "Camera/Mic permission required. You can also connect a 2nd Phone Cam.", true);
+      appendChatMessage("System", "Camera/Mic permission required. You can also link a 2nd Phone Cam.", true);
     }
   }
 
   if (typeof Peer !== "undefined") {
     if (mainPeer) mainPeer.destroy();
-    mainPeer = new Peer(LIVE_ROOM_ID);
+    mainPeer = await claimFreeLiveSlot();
+    activeRoomId = mainPeer.id;
+
+    discoveredLives[activeRoomId] = {
+      roomId: activeRoomId,
+      title: liveTitle,
+      teacher: currentUser.name,
+      thumb: thumbUrl
+    };
+    renderLiveBannersStack();
+
     mainPeer.on("connection", (conn) => {
       studentDataConnections.push(conn);
       conn.on("data", (data) => {
@@ -695,7 +988,10 @@ async function startTeacherLiveBroadcast(liveTitle, thumbUrl) {
           }
           conn.send({ type: "LIVE_STATUS", live: true, title: currentLiveTitle, teacher: currentUser.name, thumb: currentLiveThumb });
           conn.send({ type: "FULL_BOARD_SYNC", bg: boardBg, items: boardPages[currentPageIdx] });
-          if (liveStream) mainPeer.call(data.peerId, liveStream);
+          if (liveStream) {
+            const mediaCall = mainPeer.call(data.peerId, liveStream);
+            if (mediaCall) activeStudentMediaCalls.push(mediaCall);
+          }
         } else if (data.type === "CHAT") {
           appendChatMessage(data.sender, data.text, false);
           broadcastToStudents(data);
@@ -729,24 +1025,8 @@ function syncBoardStateToStudents() {
   });
 }
 
-function discoverLiveClassForStudents() {
-  if (isTeacher || typeof Peer === "undefined") return;
-  const probePeer = new Peer();
-  probePeer.on("open", () => {
-    const conn = probePeer.connect(LIVE_ROOM_ID);
-    conn.on("open", () => conn.send({ type: "PING_LIVE" }));
-    conn.on("data", (data) => {
-      if (data.type === "LIVE_STATUS" && data.live) {
-        currentLiveTitle = data.title;
-        currentLiveThumb = data.thumb || null;
-        showPrimeLiveBanner(data.title, `Educator: ${data.teacher} • Tap to watch live`, currentLiveThumb);
-      }
-    });
-  });
-}
-
 // STUDENT YOUTUBE WATCH PAGE (LIVE MODE)
-function joinLiveAsStudent() {
+function joinLiveAsStudent(targetRoomId) {
   isTeacher = false;
   watchingLiveMode = true;
   enterDistractionFreeView("yt-watch-view");
@@ -781,9 +1061,9 @@ function joinLiveAsStudent() {
   }
 
   if (mainPeer) mainPeer.destroy();
-  mainPeer = new Peer();
+  mainPeer = new Peer(PEER_CONFIG);
   mainPeer.on("open", (myId) => {
-    const conn = mainPeer.connect(LIVE_ROOM_ID);
+    const conn = mainPeer.connect(targetRoomId);
     window.teacherConn = conn;
     conn.on("open", () => {
       conn.send({ type: "JOIN_STUDENT", name: currentUser.name, roll: currentUser.roll, peerId: myId });
@@ -799,12 +1079,14 @@ function joinLiveAsStudent() {
       }
       if (data.type === "POLL_START") renderStudentPoll(data.poll);
       if (data.type === "POLL_END") renderLeaderboardFromHost(data.results);
-      if (data.type === "TOGGLE_MY_CAM") handleStudentCamPermission(data.camOn);
+      if (data.type === "TOGGLE_MY_CAM") handleStudentCamPermission(data.camOn, targetRoomId);
       if (data.type === "STREAM_ENDED") {
         alert("The teacher has ended this live stream.");
         watchingLiveMode = false;
+        setNativeLandscape(false);
         document.getElementById("student-floating-cam").classList.add("hidden");
-        hidePrimeLiveBanner();
+        delete discoveredLives[targetRoomId];
+        renderLiveBannersStack();
         exitDistractionFreeView();
       }
     });
@@ -816,14 +1098,44 @@ function joinLiveAsStudent() {
       const faceVid = document.getElementById("student-face-video");
       faceVid.srcObject = teacherStream;
       faceVid.muted = false;
+      faceVid.volume = 1.0;
+      faceVid.play().catch(() => {});
     });
   });
 }
 
-// STUDENT YOUTUBE WATCH PAGE (RECORDED VIDEO MODE)
+// STUDENT YOUTUBE WATCH PAGE (RECORDED VIDEO MODE - LOCAL OR REMOTE)
 async function openRecordedVideoInYouTubeView(videoObj, allVideos) {
+  if (videoObj.isRemote && !videoObj.blob) {
+    alert("Downloading lecture from teacher device... Please wait a moment.");
+    const p = new Peer(PEER_CONFIG);
+    p.on("open", () => {
+      const conn = p.connect("ceo-catalog-host");
+      conn.on("open", () => conn.send({ type: "FETCH_VIDEO_BLOB", videoId: videoObj.id }));
+      conn.on("data", async (data) => {
+        if (data.type === "VIDEO_BLOB_DATA") {
+          const blob = new Blob([data.buffer], { type: data.mime });
+          const savedObj = {
+            title: data.title,
+            subject: data.subject,
+            thumb: data.thumb,
+            blob,
+            duration: data.duration || 0,
+            date: data.date
+          };
+          await saveVideoToDB(savedObj);
+          p.destroy();
+          renderVideos(currentFilter);
+          openRecordedVideoInYouTubeView(savedObj, allVideos);
+        }
+      });
+    });
+    return;
+  }
+
   isTeacher = false;
   watchingLiveMode = false;
+  window.activeRecordedObj = videoObj;
   enterDistractionFreeView("yt-watch-view");
 
   document.getElementById("yt-live-stage").classList.add("hidden");
@@ -846,7 +1158,20 @@ async function openRecordedVideoInYouTubeView(videoObj, allVideos) {
   recVid.classList.remove("hidden");
   recVid.src = URL.createObjectURL(videoObj.blob);
   if (videoObj.thumb) recVid.poster = videoObj.thumb;
-  recVid.play().catch(() => {});
+
+  // Fix WebM Infinity duration so timeline scrubbing always works
+  recVid.addEventListener("loadedmetadata", () => {
+    if (recVid.duration === Infinity || isNaN(recVid.duration)) {
+      recVid.currentTime = 1e101;
+      recVid.ontimeupdate = function() {
+        this.ontimeupdate = null;
+        recVid.currentTime = 0;
+        recVid.play().catch(() => {});
+      };
+    } else {
+      recVid.play().catch(() => {});
+    }
+  }, { once: true });
 
   document.getElementById("yt-watch-title").textContent = videoObj.title;
   document.getElementById("yt-watch-meta").textContent = `${videoObj.subject} • Published ${videoObj.date}`;
@@ -855,7 +1180,7 @@ async function openRecordedVideoInYouTubeView(videoObj, allVideos) {
 
   const upNextSec = document.getElementById("yt-up-next-section");
   const upNextList = document.getElementById("yt-up-next-list");
-  const others = allVideos.filter(item => item.id !== videoObj.id);
+  const others = allVideos.filter(item => item.title !== videoObj.title);
   if (others.length > 0) {
     upNextSec.classList.remove("hidden");
     upNextList.innerHTML = "";
@@ -867,12 +1192,12 @@ async function openRecordedVideoInYouTubeView(videoObj, allVideos) {
   }
 }
 
-async function handleStudentCamPermission(turnOn) {
+async function handleStudentCamPermission(turnOn, targetRoomId) {
   if (turnOn && navigator.mediaDevices) {
     try {
-      const stStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      const stStream = await navigator.mediaDevices.getUserMedia({ video: { width: 320, height: 240 }, audio: false });
       window.studentLocalCam = stStream;
-      mainPeer.call(LIVE_ROOM_ID, stStream);
+      mainPeer.call(targetRoomId, stStream);
       appendChatMessage("System", "Teacher turned your camera ON.", true);
     } catch (e) {
       appendChatMessage("System", "Teacher requested camera, but device permission was denied.", true);
@@ -887,12 +1212,14 @@ async function handleStudentCamPermission(turnOn) {
 function startAutoRecording(stream) {
   try {
     recordedChunks = [];
+    recStartTime = Date.now();
     mediaRecorder = new MediaRecorder(stream);
     mediaRecorder.ondataavailable = (e) => {
       if (e.data && e.data.size > 0) recordedChunks.push(e.data);
     };
     mediaRecorder.onstop = async () => {
       if (recordedChunks.length > 0) {
+        const durationSec = Math.max(1, (Date.now() - recStartTime) / 1000);
         const blob = new Blob(recordedChunks, { type: "video/webm" });
         const dateStr = new Date().toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
         await saveVideoToDB({
@@ -900,6 +1227,7 @@ function startAutoRecording(stream) {
           subject: "Live Replay",
           thumb: currentLiveThumb,
           blob,
+          duration: durationSec,
           date: dateStr
         });
 
@@ -927,19 +1255,24 @@ function finalizeEndStreamForTeacher() {
     liveStream.getTracks().forEach(t => t.stop());
     liveStream = null;
   }
+  if (activeRoomId) {
+    delete discoveredLives[activeRoomId];
+    activeRoomId = null;
+  }
   if (mainPeer) {
     mainPeer.destroy();
     mainPeer = null;
   }
-  hidePrimeLiveBanner();
+  renderLiveBannersStack();
   connectedStudents = [];
   raisedHands = [];
+  activeStudentMediaCalls = [];
   renderStudentCamsList();
   isTeacher = false;
   exitDistractionFreeView();
 }
 
-// 2nd Phone Camera Pairing
+// 2nd Phone Camera Pairing (Fixed with Google STUN + Live Track Replacement)
 function openHostCamPairing() {
   document.getElementById("host-pair-section").classList.remove("hidden");
   openModal("cam-pair-modal");
@@ -947,15 +1280,36 @@ function openHostCamPairing() {
   document.getElementById("host-pair-code").textContent = hostPairCode;
 
   if (typeof Peer !== "undefined" && !window.camPairPeer) {
-    window.camPairPeer = new Peer("ceo-board-" + hostPairCode);
+    window.camPairPeer = new Peer("ceo-board-" + hostPairCode, PEER_CONFIG);
     window.camPairPeer.on("call", (call) => {
       call.answer();
       call.on("stream", (remoteStream) => {
         liveStream = remoteStream;
-        document.getElementById("teacher-video").srcObject = remoteStream;
+        const tVid = document.getElementById("teacher-video");
+        tVid.srcObject = remoteStream;
+        tVid.muted = true;
+        tVid.volume = 0;
+
+        // Replace video & audio tracks for all connected students immediately
+        const newVideoTrack = remoteStream.getVideoTracks()[0];
+        const newAudioTrack = remoteStream.getAudioTracks()[0];
+        activeStudentMediaCalls.forEach(studentCall => {
+          if (studentCall && studentCall.peerConnection) {
+            studentCall.peerConnection.getSenders().forEach(sender => {
+              if (sender.track && sender.track.kind === "video" && newVideoTrack) {
+                sender.replaceTrack(newVideoTrack).catch(() => {});
+              }
+              if (sender.track && sender.track.kind === "audio" && newAudioTrack) {
+                sender.replaceTrack(newAudioTrack).catch(() => {});
+              }
+            });
+          }
+        });
+
         document.getElementById("cam-source-label").textContent = "2nd Phone Cam";
         document.getElementById("host-pair-status").textContent = "2nd Phone Camera & Mic Connected!";
         closeModal("cam-pair-modal");
+        if (mediaRecorder && mediaRecorder.state !== "inactive") mediaRecorder.stop();
         startAutoRecording(remoteStream);
       });
     });
@@ -972,16 +1326,23 @@ async function connectAsSecondPhoneCamera() {
   try {
     statusEl.textContent = "Connecting camera & clear mic...";
     const camStream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: "environment", width: { ideal: 1280 }, height: { ideal: 720 } },
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+      video: { facingMode: "environment", width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 20, max: 24 } },
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, sampleRate: 48000, channelCount: 1 }
     });
-    const senderPeer = new Peer();
+    const senderPeer = new Peer(PEER_CONFIG);
     senderPeer.on("open", () => {
-      senderPeer.call("ceo-board-" + code, camStream);
-      statusEl.textContent = "Connected! Streaming live camera & mic to Smart Board.";
+      const call = senderPeer.call("ceo-board-" + code, camStream);
+      if (call) {
+        statusEl.textContent = "Connected! Streaming live camera & mic to Smart Board.";
+      } else {
+        statusEl.textContent = "Could not find Smart Board code. Check code and try again.";
+      }
+    });
+    senderPeer.on("error", () => {
+      statusEl.textContent = "Connection error. Ensure both phones have internet.";
     });
   } catch (err) {
-    statusEl.textContent = "Camera/Mic permission denied.";
+    statusEl.textContent = "Camera/Mic permission denied on this phone.";
   }
 }
 
@@ -1055,7 +1416,7 @@ function setupDraggableElement(box, handle, ignoreIds) {
 }
 
 // =========================================================================
-// PRO SMART BOARD ENGINE (BACKGROUNDS, SHAPES, PRESETS, LASER, MULTI-PAGE)
+// SMART BOARD ENGINE
 // =========================================================================
 function updatePageIndicator() {
   document.getElementById("page-indicator").textContent = `${currentPageIdx + 1}/${boardPages.length}`;
@@ -1159,7 +1520,6 @@ function renderBoardItemsOnCanvas(canvas, bgType, items) {
   const w = canvas.width;
   const h = canvas.height;
 
-  // Draw Background
   ctx.globalAlpha = 1.0;
   ctx.fillStyle = bgType === "black" ? "#111111" : "#ffffff";
   ctx.fillRect(0, 0, w, h);
@@ -1182,7 +1542,6 @@ function renderBoardItemsOnCanvas(canvas, bgType, items) {
     }
   }
 
-  // Draw Strokes & Shapes
   (items || []).forEach(item => {
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
@@ -1269,7 +1628,6 @@ function launchPoll() {
     document.getElementById("poll-c").value.trim(),
     document.getElementById("poll-d").value.trim()
   ];
-  const correct = parseInt(document.getElementById("poll-correct").value, 10);
   let sec = parseInt(document.getElementById("poll-sec").value, 10) || 15;
 
   if (!q || opts.some(o => !o)) {
@@ -1277,7 +1635,7 @@ function launchPoll() {
     return;
   }
 
-  currentPoll = { q, opts, correct, sec };
+  currentPoll = { q, opts, correct: pollCorrectVal, sec };
   pollAnswers = [];
   closeModal("poll-modal");
 
@@ -1370,7 +1728,7 @@ function formatTime(sec) {
 }
 
 // =========================================================================
-// CUSTOM STYLISH YOUTUBE PLAYER + SLOW-MOTION RAINBOW TIMELINE + 16:9 ROTATE
+// CUSTOM YOUTUBE PLAYER + SMOOTH TIMELINE SCRUBBING + TRUE 16:9 LANDSCAPE
 // =========================================================================
 function setupCustomYouTubePlayer() {
   const container = document.getElementById("yt-player-container");
@@ -1398,10 +1756,16 @@ function setupCustomYouTubePlayer() {
   let is2xActive = false;
   let hudTimeout = null;
   let lastTapTime = 0;
-  let baseSpeed = 1.0;
   let boostOn = false;
   let audioCtx = null;
   let gainNode = null;
+  let isScrubbingTimeline = false;
+
+  function getSafeDuration() {
+    if (isFinite(recVid.duration) && recVid.duration > 0) return recVid.duration;
+    if (window.activeRecordedObj && window.activeRecordedObj.duration > 0) return window.activeRecordedObj.duration;
+    return 0;
+  }
 
   function showHud(text) {
     hud.textContent = text;
@@ -1432,33 +1796,101 @@ function setupCustomYouTubePlayer() {
   recVid.addEventListener("pause", syncPlayIcons);
 
   recVid.addEventListener("timeupdate", () => {
-    if (watchingLiveMode || !recVid.duration) return;
-    const pct = (recVid.currentTime / recVid.duration) * 100;
+    if (watchingLiveMode || isScrubbingTimeline) return;
+    const dur = getSafeDuration();
+    if (!dur) return;
+    const pct = Math.min(100, Math.max(0, (recVid.currentTime / dur) * 100));
     timelineFill.style.width = `${pct}%`;
     timelineThumb.style.left = `${pct}%`;
-    timeDisplay.textContent = `${formatTime(recVid.currentTime)} / ${formatTime(recVid.duration)}`;
+    timeDisplay.textContent = `${formatTime(recVid.currentTime)} / ${formatTime(dur)}`;
   });
 
-  // Timeline Scrubbing
-  timelineWrap.addEventListener("pointerdown", (e) => {
-    if (watchingLiveMode || !recVid.duration) return;
+  // Smooth Touch/Drag Timeline Scrubbing (Forward & Backward)
+  function scrubToClientX(clientX) {
+    if (watchingLiveMode) return;
+    const dur = getSafeDuration();
+    if (!dur) return;
     const rect = timelineWrap.getBoundingClientRect();
-    const ratio = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
-    recVid.currentTime = ratio * recVid.duration;
+    const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+    const targetTime = ratio * dur;
+    recVid.currentTime = targetTime;
+    const pct = ratio * 100;
+    timelineFill.style.width = `${pct}%`;
+    timelineThumb.style.left = `${pct}%`;
+    timeDisplay.textContent = `${formatTime(targetTime)} / ${formatTime(dur)}`;
+  }
+
+  timelineWrap.addEventListener("pointerdown", (e) => {
+    e.stopPropagation();
+    if (watchingLiveMode) return;
+    isScrubbingTimeline = true;
+    timelineWrap.setPointerCapture(e.pointerId);
+    scrubToClientX(e.clientX);
   });
 
-  // Playback Settings Sheet Controls
-  gearBtn.addEventListener("click", () => sheet.classList.toggle("hidden"));
+  timelineWrap.addEventListener("pointermove", (e) => {
+    if (!isScrubbingTimeline) return;
+    e.stopPropagation();
+    scrubToClientX(e.clientX);
+  });
+
+  timelineWrap.addEventListener("pointerup", (e) => {
+    if (!isScrubbingTimeline) return;
+    e.stopPropagation();
+    isScrubbingTimeline = false;
+  });
+
+  // Playback Settings Sheet (Password-Style Pickers)
+  gearBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    sheet.classList.toggle("hidden");
+  });
   closeSheetBtn.addEventListener("click", () => sheet.classList.add("hidden"));
 
-  document.getElementById("yt-speed-select").addEventListener("change", (e) => {
-    baseSpeed = parseFloat(e.target.value);
-    recVid.playbackRate = baseSpeed;
-    showHud(`Speed: ${baseSpeed}x`);
+  document.getElementById("yt-speed-btn").addEventListener("click", () => {
+    sheet.classList.add("hidden");
+    openCustomPicker(
+      "Playback Speed",
+      "Choose playback speed:",
+      [
+        { value: 0.25, label: "0.25x" },
+        { value: 0.5, label: "0.5x" },
+        { value: 0.75, label: "0.75x" },
+        { value: 1, label: "1x Normal" },
+        { value: 1.25, label: "1.25x" },
+        { value: 1.5, label: "1.5x" },
+        { value: 1.75, label: "1.75x" },
+        { value: 2, label: "2x" }
+      ],
+      baseSpeed,
+      (val, label) => {
+        baseSpeed = parseFloat(val);
+        recVid.playbackRate = baseSpeed;
+        document.getElementById("yt-speed-btn").textContent = `${label} ▾`;
+        showHud(`Speed: ${label}`);
+      }
+    );
   });
 
-  document.getElementById("yt-quality-select").addEventListener("change", (e) => {
-    showHud(`Quality: ${e.target.value}`);
+  document.getElementById("yt-quality-btn").addEventListener("click", () => {
+    sheet.classList.add("hidden");
+    openCustomPicker(
+      "Video Quality",
+      "Select streaming resolution:",
+      [
+        { value: "Auto", label: "Auto" },
+        { value: "1080p", label: "1080p HD" },
+        { value: "720p", label: "720p" },
+        { value: "480p", label: "480p" },
+        { value: "360p", label: "360p" }
+      ],
+      currentQualityVal,
+      (val, label) => {
+        currentQualityVal = val;
+        document.getElementById("yt-quality-btn").textContent = `${label} ▾`;
+        showHud(`Quality: ${label}`);
+      }
+    );
   });
 
   const loopBtn = document.getElementById("yt-loop-toggle");
@@ -1467,7 +1899,6 @@ function setupCustomYouTubePlayer() {
     loopBtn.textContent = recVid.loop ? "On" : "Off";
   });
 
-  // 150% Vocal Audio Boost
   const boostBtn = document.getElementById("yt-boost-toggle");
   boostBtn.addEventListener("click", () => {
     boostOn = !boostOn;
@@ -1485,7 +1916,6 @@ function setupCustomYouTubePlayer() {
     } catch (_) {}
   });
 
-  // Screen Touch Lock
   document.getElementById("yt-lock-screen-btn").addEventListener("click", () => {
     sheet.classList.add("hidden");
     document.getElementById("yt-lock-overlay").classList.remove("hidden");
@@ -1494,7 +1924,7 @@ function setupCustomYouTubePlayer() {
     document.getElementById("yt-lock-overlay").classList.add("hidden");
   });
 
-  // Touch Gestures (Double-Tap 10s Seek, Long-Press 2x, Left Brightness, Right Volume)
+  // Gestures (Double-Tap 10s Seek, Long-Press 2x, Left Brightness, Right Volume)
   function getActiveMedia() {
     return watchingLiveMode ? document.getElementById("student-board-canvas") : recVid;
   }
@@ -1507,13 +1937,13 @@ function setupCustomYouTubePlayer() {
     const rect = container.getBoundingClientRect();
     const isLeftSide = (e.clientX - rect.left) < (rect.width / 2);
 
-    // Double-Tap 10s Seek (Recorded Videos)
     if (!watchingLiveMode && now - lastTapTime < 280) {
+      const dur = getSafeDuration();
       if (isLeftSide) {
         recVid.currentTime = Math.max(0, recVid.currentTime - 10);
         showHud("-10s Rewind");
       } else {
-        recVid.currentTime = Math.min(recVid.duration || 0, recVid.currentTime + 10);
+        recVid.currentTime = dur ? Math.min(dur, recVid.currentTime + 10) : recVid.currentTime + 10;
         showHud("+10s Forward");
       }
       lastTapTime = 0;
@@ -1535,7 +1965,7 @@ function setupCustomYouTubePlayer() {
   });
 
   container.addEventListener("pointermove", (e) => {
-    if (!gestureEnabled || startY === 0) return;
+    if (!gestureEnabled || startY === 0 || isScrubbingTimeline) return;
     const dy = startY - e.clientY;
     const dx = Math.abs(startX - e.clientX);
     if (Math.abs(dy) > 12 && Math.abs(dy) > dx) {
@@ -1577,26 +2007,12 @@ function setupCustomYouTubePlayer() {
   container.addEventListener("pointerup", endTouch);
   container.addEventListener("pointercancel", endTouch);
 
-  // Auto 16:9 Landscape Rotation on Full Screen
-  fsBtn.addEventListener("click", async () => {
+  // True 16:9 Landscape Fullscreen Toggle
+  fsBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
     const enteringFull = !container.classList.contains("is-fullscreen");
     container.classList.toggle("is-fullscreen", enteringFull);
-
-    if (enteringFull) {
-      if (container.requestFullscreen) {
-        try { await container.requestFullscreen(); } catch (_) {}
-      }
-      if (screen.orientation && screen.orientation.lock) {
-        try { await screen.orientation.lock("landscape"); } catch (_) {}
-      }
-    } else {
-      if (screen.orientation && screen.orientation.unlock) {
-        try { screen.orientation.unlock(); } catch (_) {}
-      }
-      if (document.fullscreenElement) {
-        try { await document.exitFullscreen(); } catch (_) {}
-      }
-    }
+    setNativeLandscape(enteringFull);
   });
 }
 
@@ -1605,7 +2021,7 @@ function createVideoCardElement(v, allVideos) {
   card.className = "video-card";
   const thumbHtml = v.thumb
     ? `<img src="${v.thumb}" alt="${v.title}" />`
-    : `<video preload="metadata" src="${URL.createObjectURL(v.blob)}"></video>`;
+    : (v.blob ? `<video preload="metadata" src="${URL.createObjectURL(v.blob)}"></video>` : `<div style="width:100%;height:100%;background:#18181b;"></div>`);
 
   card.innerHTML = `
     <div class="thumb-box">
@@ -1621,28 +2037,43 @@ function createVideoCardElement(v, allVideos) {
         <h4>${v.title}</h4>
         <span>${v.subject} • Published ${v.date}</span>
       </div>
-      <button type="button" class="btn-delete-vid" title="Delete Lecture" aria-label="Delete Lecture">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
-      </button>
+      ${v.isRemote ? "" : `
+        <button type="button" class="btn-delete-vid" title="Delete Lecture" aria-label="Delete Lecture">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+        </button>
+      `}
     </div>
   `;
 
   card.querySelector(".thumb-box").addEventListener("click", () => openRecordedVideoInYouTubeView(v, allVideos));
   card.querySelector(".video-meta-text").addEventListener("click", () => openRecordedVideoInYouTubeView(v, allVideos));
-  card.querySelector(".btn-delete-vid").addEventListener("click", (e) => {
-    e.stopPropagation();
-    pendingAction = "DELETE_VIDEO";
-    pendingDeleteId = v.id;
-    openModal("password-modal");
-  });
+
+  const delBtn = card.querySelector(".btn-delete-vid");
+  if (delBtn) {
+    delBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      pendingAction = "DELETE_VIDEO";
+      pendingDeleteId = v.id;
+      openModal("password-modal");
+    });
+  }
 
   return card;
 }
 
 async function renderVideos(filter) {
   const container = document.getElementById("video-list");
-  const allVideos = await getAllVideosFromDB();
-  const filtered = filter === "All" ? allVideos : allVideos.filter(v => v.subject === filter);
+  const localVideos = await getAllVideosFromDB();
+
+  // Merge local videos with remote catalog items not already saved locally
+  const merged = [...localVideos];
+  remoteVideoCatalog.forEach(rem => {
+    if (!merged.some(loc => loc.title === rem.title)) {
+      merged.push(rem);
+    }
+  });
+
+  const filtered = filter === "All" ? merged : merged.filter(v => v.subject === filter);
 
   if (!filtered.length) {
     container.innerHTML = `<p class="hint">No recorded lectures available yet.</p>`;
@@ -1651,6 +2082,6 @@ async function renderVideos(filter) {
 
   container.innerHTML = "";
   filtered.forEach(v => {
-    container.appendChild(createVideoCardElement(v, allVideos));
+    container.appendChild(createVideoCardElement(v, merged));
   });
 }

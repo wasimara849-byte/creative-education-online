@@ -58,7 +58,7 @@
   <!-- GOOGLE ACCOUNT PICKER MODAL -->
   <div id="google-picker-modal" class="modal hidden">
     <div class="modal-card">
-      <strong>Choose an account</strong>
+      <h3>Choose an account</h3>
       <p class="hint">to continue to Creative Education Online</p>
       <div id="saved-accounts-list" class="saved-accounts"></div>
       <div class="field" style="margin-top:10px;">
@@ -74,7 +74,7 @@
   <!-- MAIN APPLICATION -->
   <div id="main-app" class="hidden">
 
-    <!-- TOP BAR (HIDDEN AUTOMATICALLY DURING LIVE STREAM) -->
+    <!-- TOP BAR -->
     <header id="main-top-bar" class="top-bar">
       <div class="brand-inline">
         <img src="logo.svg" alt="Logo" class="mini-logo-img" />
@@ -92,24 +92,8 @@
     <main id="home-view" class="view active">
       <div class="container">
 
-        <!-- PRIME VIDEO STYLE LIVE HERO BANNER -->
-        <div id="prime-live-banner" class="prime-hero hidden">
-          <img id="prime-banner-thumb" class="prime-thumb-bg hidden" alt="Live Thumbnail" />
-          <div class="prime-hero-overlay">
-            <div class="prime-badges">
-              <span class="prime-live-tag"><span class="pulse-dot"></span> LIVE NOW</span>
-              <span class="prime-sub-tag">Creative Education Prime Live</span>
-            </div>
-            <h2 id="prime-live-title" class="prime-title">Sony Mam Live</h2>
-            <p id="prime-live-subtitle" class="prime-desc">Live class is streaming now. Tap below to watch.</p>
-            <div class="prime-actions">
-              <button type="button" id="join-prime-live-btn" class="btn-prime-watch">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-                Watch Live Now
-              </button>
-            </div>
-          </div>
-        </div>
+        <!-- MULTIPLE LIVE STREAMS CONTAINER (PRIME VIDEO STYLE CARDS) -->
+        <div id="active-lives-container" class="live-banners-stack"></div>
 
         <div class="section-head">
           <h2>Recorded Lectures</h2>
@@ -124,7 +108,7 @@
       </div>
     </main>
 
-    <!-- TEACHER LIVE STUDIO VIEW (DISTRACTION-FREE, NO HOME/SETTINGS/PROFILE) -->
+    <!-- TEACHER LIVE STUDIO VIEW -->
     <main id="teacher-live-view" class="view live-clean-view">
       <div class="container">
         <div class="live-bar">
@@ -136,12 +120,12 @@
         </div>
 
         <div class="live-workspace">
-          <!-- UPGRADED SMART BOARD (BACKGROUNDS, SHAPES, PRESETS, MULTI-PAGE) -->
+          <!-- SMART BOARD -->
           <div class="board-section">
             <div class="board-wrap">
               <canvas id="whiteboard" width="800" height="450"></canvas>
 
-              <!-- Smart Board Toolbar Row 1: Colors & Tools -->
+              <!-- Toolbar Row 1: Colors & History -->
               <div class="board-tools">
                 <div class="pen-colors">
                   <button type="button" class="swatch active" data-color="#0a0a0a" style="background:#0a0a0a;" title="Black"></button>
@@ -165,36 +149,11 @@
                 </div>
               </div>
 
-              <!-- Smart Board Toolbar Row 2: Tools, Shapes, Backgrounds & Presets -->
+              <!-- Toolbar Row 2: Password-Style Modal Pickers (No Native Dropdowns) -->
               <div class="board-tools-secondary">
-                <select id="tool-mode-select" class="compact-select" aria-label="Drawing Tool">
-                  <option value="pen">Tool: Pen</option>
-                  <option value="highlighter">Tool: Highlighter</option>
-                  <option value="laser">Tool: Laser Pointer</option>
-                  <option value="line">Shape: Line</option>
-                  <option value="arrow">Shape: Arrow</option>
-                  <option value="rect">Shape: Rectangle</option>
-                  <option value="circle">Shape: Circle</option>
-                  <option value="triangle">Shape: Triangle</option>
-                  <option value="eraser">Tool: Eraser</option>
-                </select>
-
-                <select id="bg-preset-select" class="compact-select" aria-label="Board Background">
-                  <option value="white">BG: Plain White</option>
-                  <option value="black">BG: Blackboard</option>
-                  <option value="grid">BG: Graph Grid</option>
-                  <option value="ruled">BG: Ruled Lines</option>
-                  <option value="dots">BG: Dotted</option>
-                </select>
-
-                <select id="board-preset-select" class="compact-select" aria-label="Insert Diagram Preset">
-                  <option value="">Insert Preset...</option>
-                  <option value="axis">X-Y Coordinate Axis</option>
-                  <option value="venn">Venn Diagram</option>
-                  <option value="table">2-Column Table</option>
-                  <option value="geo">Geometry Triangle + Circle</option>
-                </select>
-
+                <button type="button" id="btn-pick-tool" class="btn-ghost-sm">Tool: Pen ▾</button>
+                <button type="button" id="btn-pick-bg" class="btn-ghost-sm">Board Color: White ▾</button>
+                <button type="button" id="btn-pick-preset" class="btn-ghost-sm">Insert Preset ▾</button>
                 <button type="button" id="btn-export-board" class="btn-ghost-sm">Save Note</button>
                 <button type="button" id="clear-board-btn" class="btn-ghost-sm">Clear</button>
               </div>
@@ -278,15 +237,13 @@
 
         <!-- Custom Stylish YouTube Player Container -->
         <div id="yt-player-container" class="yt-player-wrap gesture-player">
-          <!-- Mode A: Live Stream Stage -->
           <div id="yt-live-stage" class="yt-live-stage hidden">
             <canvas id="student-board-canvas" width="800" height="450" class="yt-board-stage"></canvas>
           </div>
 
-          <!-- Mode B: Custom Stylish Recorded Video Stage (No Ugly Browser Controls) -->
-          <video id="yt-recorded-video" playsinline class="yt-rec-stage hidden"></video>
+          <video id="yt-recorded-video" playsinline preload="metadata" class="yt-rec-stage hidden"></video>
 
-          <!-- Center Stylish Play/Pause Overlay Button (Recorded Mode) -->
+          <!-- Center Play/Pause Button -->
           <button type="button" id="yt-center-play-btn" class="yt-center-play hidden" aria-label="Play or Pause">
             <svg id="yt-center-play-icon" width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
           </button>
@@ -306,9 +263,8 @@
             2x Speed
           </div>
 
-          <!-- Stylish Bottom Player Overlay (Slow-Motion All-Color Fade Timeline + Playback Gear) -->
+          <!-- Bottom Player Controls + Slow-Motion All-Color Fade Timeline -->
           <div id="yt-player-chrome" class="yt-player-chrome">
-            <!-- Slow-Motion Multi-Color Fade Progress Bar -->
             <div id="yt-timeline-wrap" class="yt-timeline-wrap">
               <div class="yt-timeline-track">
                 <div id="yt-timeline-fill" class="yt-timeline-rainbow-fill"></div>
@@ -337,7 +293,7 @@
             </div>
           </div>
 
-          <!-- YouTube Full Playback Settings Sheet (Speed, Quality, Loop, Audio Boost, Screen Lock) -->
+          <!-- Playback Settings Sheet (Uses Password-Style Modal Pickers) -->
           <div id="yt-settings-sheet" class="yt-settings-sheet hidden">
             <div class="yt-sheet-head">
               <strong>Playback Settings</strong>
@@ -345,26 +301,11 @@
             </div>
             <div class="yt-sheet-row">
               <span>Playback Speed</span>
-              <select id="yt-speed-select" class="compact-select">
-                <option value="0.25">0.25x</option>
-                <option value="0.5">0.5x</option>
-                <option value="0.75">0.75x</option>
-                <option value="1" selected>Normal (1x)</option>
-                <option value="1.25">1.25x</option>
-                <option value="1.5">1.5x</option>
-                <option value="1.75">1.75x</option>
-                <option value="2">2x</option>
-              </select>
+              <button type="button" id="yt-speed-btn" class="btn-ghost-sm">1x Normal ▾</button>
             </div>
             <div class="yt-sheet-row">
               <span>Video Quality</span>
-              <select id="yt-quality-select" class="compact-select">
-                <option value="Auto">Auto</option>
-                <option value="1080p">1080p HD</option>
-                <option value="720p" selected>720p</option>
-                <option value="480p">480p</option>
-                <option value="360p">360p</option>
-              </select>
+              <button type="button" id="yt-quality-btn" class="btn-ghost-sm">720p ▾</button>
             </div>
             <div class="yt-sheet-row">
               <span>Loop Video</span>
@@ -391,7 +332,7 @@
         </div>
         <button type="button" id="student-show-cam-pill" class="show-cam-pill hidden">Show Teacher Cam</button>
 
-        <!-- YouTube Video Title & Channel Header (Zero Emojis - Pure SVGs) -->
+        <!-- YouTube Video Title & Channel Header -->
         <div class="yt-info-section">
           <h2 id="yt-watch-title" class="yt-video-title">Sony Mam Live</h2>
           <p id="yt-watch-meta" class="yt-meta-line">Creative Education Online • Live Stream</p>
@@ -407,7 +348,6 @@
             <button type="button" id="yt-back-home-btn" class="yt-leave-btn">Back to Home</button>
           </div>
 
-          <!-- YouTube Vector SVG Action Pills -->
           <div class="yt-pills-row">
             <button type="button" id="yt-like-btn" class="yt-pill">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/></svg>
@@ -436,7 +376,6 @@
           </div>
         </div>
 
-        <!-- Bookmarks List (Recorded Mode) -->
         <div id="yt-bookmarks-bar" class="yt-bookmarks-row hidden"></div>
 
         <!-- Active Poll & Top-X Leaderboard -->
@@ -453,7 +392,7 @@
           <ol id="s-leaderboard-list"></ol>
         </div>
 
-        <!-- YouTube Live Chat / Comments Box -->
+        <!-- Live Chat / Comments -->
         <div class="yt-chat-section">
           <div class="yt-chat-header">
             <strong id="yt-chat-heading">Live chat</strong>
@@ -510,7 +449,7 @@
           <div class="setting-row" id="gesture-toggle-row">
             <div>
               <strong>Gesture Video Player</strong>
-              <p class="muted-sm" id="gesture-sub-desc">ON: Hold for 2x Speed, Left Swipe Brightness & Right Swipe Volume</p>
+              <p class="muted-sm" id="gesture-sub-desc">ON: Hold for 2x Speed, Double-Tap Seek, Brightness & Volume</p>
             </div>
             <button type="button" id="gesture-toggle-btn" class="status-badge-green">Active</button>
           </div>
@@ -526,7 +465,7 @@
       </div>
     </main>
 
-    <!-- BOTTOM NAVIGATION (HIDDEN AUTOMATICALLY DURING LIVE STREAM) -->
+    <!-- BOTTOM NAVIGATION -->
     <nav id="main-bottom-nav" class="bottom-nav">
       <button type="button" id="nav-home" class="nav-item active">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
@@ -543,6 +482,20 @@
         <span>Profile</span>
       </button>
     </nav>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- CUSTOM PASSWORD-STYLE OPTION PICKER MODAL (REPLACES ALL DROPDOWNS)    -->
+  <!-- ===================================================================== -->
+  <div id="custom-picker-modal" class="modal hidden">
+    <div class="modal-card">
+      <h3 id="picker-modal-title">Select Option</h3>
+      <p id="picker-modal-hint" class="hint">Tap an option below to apply.</p>
+      <div id="picker-options-list" class="picker-options-stack"></div>
+      <div class="modal-actions">
+        <button type="button" id="close-custom-picker-btn" class="btn-outline full-width">Cancel</button>
+      </div>
+    </div>
   </div>
 
   <!-- MODAL: PASSWORD VERIFICATION -->
@@ -592,7 +545,7 @@
     </div>
   </div>
 
-  <!-- MODAL: UPLOAD VIDEO -->
+  <!-- MODAL: UPLOAD VIDEO (NO NATIVE SELECT) -->
   <div id="upload-modal" class="modal hidden">
     <div class="modal-card">
       <h3>Upload Video Lecture</h3>
@@ -601,12 +554,11 @@
         <input type="text" id="vid-title" placeholder="Enter lecture title" required />
       </div>
       <div class="field">
-        <label for="vid-subject">Subject *</label>
-        <select id="vid-subject">
-          <option value="Mathematics">Mathematics</option>
-          <option value="Science">Science</option>
-          <option value="Live Replay">Live Replay</option>
-        </select>
+        <label>Subject *</label>
+        <button type="button" id="btn-pick-upload-subject" class="picker-trigger-btn">
+          <span id="upload-subject-label">Mathematics</span>
+          <span>▾</span>
+        </button>
       </div>
       <div class="field">
         <label for="vid-thumb">Thumbnail Image (Optional)</label>
@@ -624,7 +576,7 @@
     </div>
   </div>
 
-  <!-- MODAL: CREATE CUSTOM POLL -->
+  <!-- MODAL: CREATE CUSTOM POLL (NO NATIVE SELECT) -->
   <div id="poll-modal" class="modal hidden">
     <div class="modal-card">
       <h3>Create Custom Poll</h3>
@@ -633,12 +585,13 @@
       <input type="text" id="poll-b" placeholder="Option B" />
       <input type="text" id="poll-c" placeholder="Option C" />
       <input type="text" id="poll-d" placeholder="Option D" />
-      <select id="poll-correct">
-        <option value="0">Correct Answer: Option A</option>
-        <option value="1">Correct Answer: Option B</option>
-        <option value="2">Correct Answer: Option C</option>
-        <option value="3">Correct Answer: Option D</option>
-      </select>
+      <div class="field">
+        <label>Correct Answer *</label>
+        <button type="button" id="btn-pick-poll-correct" class="picker-trigger-btn">
+          <span id="poll-correct-label">Correct Answer: Option A</span>
+          <span>▾</span>
+        </button>
+      </div>
       <input type="number" id="poll-sec" value="15" min="5" max="120" placeholder="Seconds" />
       <div class="modal-actions">
         <button type="button" id="cancel-poll-btn" class="btn-outline">Cancel</button>

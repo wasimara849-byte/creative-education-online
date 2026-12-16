@@ -32,10 +32,41 @@ jobs:
           npx cap add android || true
           npx cap sync android
 
-      - name: Add Android Camera, Mic & Internet Permissions
+      - name: Configure Permissions & Native 16:9 Landscape Bridge
         run: |
           MANIFEST="android/app/src/main/AndroidManifest.xml"
           sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />\n    <application|' "$MANIFEST"
+
+          MAIN_ACT=$(find android/app/src/main/java -name "MainActivity.java" | head -n 1)
+          cat << 'JAVAEOF' > "$MAIN_ACT"
+          package com.creativeeducation.online;
+
+          import android.content.pm.ActivityInfo;
+          import android.os.Bundle;
+          import android.webkit.JavascriptInterface;
+          import android.webkit.WebView;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  WebView webView = getBridge().getWebView();
+                  webView.addJavascriptInterface(new Object() {
+                      @JavascriptInterface
+                      public void setLandscape(final boolean landscape) {
+                          runOnUiThread(() -> {
+                              if (landscape) {
+                                  setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+                              } else {
+                                  setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+                              }
+                          });
+                      }
+                  }, "NativeScreen");
+              }
+          }
+          JAVAEOF
 
       - name: Apply Sharp HD App Logo
         run: |
