@@ -32,7 +32,12 @@ jobs:
           npx cap add android || true
           npx cap sync android
 
-      - name: Apply Sharp HD App Logo (Exact Same Design)
+      - name: Add Android Camera, Mic & Internet Permissions
+        run: |
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />\n    <application|' "$MANIFEST"
+
+      - name: Apply Sharp HD App Logo
         run: |
           sudo apt-get update && sudo apt-get install -y librsvg2-bin
           declare -A sizes=( ["mipmap-mdpi"]=48 ["mipmap-hdpi"]=72 ["mipmap-xhdpi"]=96 ["mipmap-xxhdpi"]=144 ["mipmap-xxxhdpi"]=192 )
@@ -42,7 +47,6 @@ jobs:
             rsvg-convert -w $sz -h $sz www/logo.svg -o android/app/src/main/res/$dir/ic_launcher.png
             rsvg-convert -w $sz -h $sz www/logo.svg -o android/app/src/main/res/$dir/ic_launcher_round.png
           done
-          rsvg-convert -w 512 -h 512 www/logo.svg -o Creative-Education-Online-Logo-HD.png
           rm -rf android/app/src/main/res/mipmap-anydpi-v26
 
       - name: Build Debug APK
@@ -54,12 +58,12 @@ jobs:
       - name: Rename APK
         run: cp android/app/build/outputs/apk/debug/app-debug.apk Creative-Education-Online.apk
 
-      - name: Publish Direct APK & HD Logo to GitHub Releases
+      - name: Publish Direct APK to GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if gh release view latest >/dev/null 2>&1; then
-            gh release upload latest Creative-Education-Online.apk Creative-Education-Online-Logo-HD.png --clobber
+            gh release upload latest Creative-Education-Online.apk --clobber
           else
-            gh release create latest Creative-Education-Online.apk Creative-Education-Online-Logo-HD.png --title "Creative Education Online (Latest APK)" --notes "Direct APK and HD Logo"
+            gh release create latest Creative-Education-Online.apk --title "Creative Education Online (Latest APK)" --notes "Direct APK download"
           fi

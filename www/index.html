@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="color-scheme" content="light dark" />
   <title>Creative Education Online</title>
   <link rel="stylesheet" href="style.css" />
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
@@ -34,7 +35,6 @@
         </button>
       </div>
 
-      <!-- Mandatory Student Info (Name + Roll Number Only) -->
       <form id="student-info-form" class="hidden">
         <h3>Complete Your Profile</h3>
         <p class="hint">Required so your name is visible to the teacher.</p>
@@ -73,8 +73,8 @@
   <!-- MAIN APPLICATION -->
   <div id="main-app" class="hidden">
 
-    <!-- TOP BAR -->
-    <header class="top-bar">
+    <!-- TOP BAR (HIDDEN AUTOMATICALLY DURING LIVE STREAM) -->
+    <header id="main-top-bar" class="top-bar">
       <div class="brand-inline">
         <img src="logo.svg" alt="Logo" class="mini-logo-img" />
         <span class="brand-name">Creative Education Online</span>
@@ -87,19 +87,20 @@
       </div>
     </header>
 
-    <!-- HOME VIEW: PRIME VIDEO STYLE LIVE HERO + RECORDED LECTURES -->
+    <!-- HOME VIEW: PRIME VIDEO LIVE BANNER + RECORDED LECTURES -->
     <main id="home-view" class="view active">
       <div class="container">
 
-        <!-- PRIME VIDEO STYLE LIVE HERO BANNER (SHOWN WHEN TEACHER IS LIVE) -->
+        <!-- PRIME VIDEO STYLE LIVE HERO BANNER -->
         <div id="prime-live-banner" class="prime-hero hidden">
+          <img id="prime-banner-thumb" class="prime-thumb-bg hidden" alt="Live Thumbnail" />
           <div class="prime-hero-overlay">
             <div class="prime-badges">
               <span class="prime-live-tag"><span class="pulse-dot"></span> LIVE NOW</span>
               <span class="prime-sub-tag">Creative Education Prime Live</span>
             </div>
             <h2 id="prime-live-title" class="prime-title">Sony Mam Live</h2>
-            <p id="prime-live-subtitle" class="prime-desc">Interactive Live Class is streaming now. Tap below to enter classroom.</p>
+            <p id="prime-live-subtitle" class="prime-desc">Live class is streaming now. Tap below to watch.</p>
             <div class="prime-actions">
               <button type="button" id="join-prime-live-btn" class="btn-prime-watch">
                 ▶ Watch Live Now
@@ -121,44 +122,23 @@
       </div>
     </main>
 
-    <!-- LIVE CLASSROOM VIEW -->
-    <main id="live-view" class="view">
+    <!-- TEACHER LIVE STUDIO VIEW (NO HOME/SETTINGS/PROFILE BUTTONS) -->
+    <main id="teacher-live-view" class="view live-clean-view">
       <div class="container">
         <div class="live-bar">
           <div class="live-status">
             <span class="live-pill">LIVE</span>
-            <span id="live-session-heading" class="role-label">Live Classroom</span>
+            <span id="teacher-live-heading" class="role-label">Teacher Live Studio</span>
           </div>
-          <button type="button" id="end-live-btn" class="btn-danger-sm">Exit / End</button>
+          <button type="button" id="end-stream-btn" class="btn-end-course">End Stream</button>
         </div>
 
         <div class="live-workspace">
-          <!-- LEFT / TOP: SMART BOARD & GESTURE STREAM -->
+          <!-- Smart Board -->
           <div class="board-section">
-            <!-- Student Remote Live Video Stream (Gesture Enabled) -->
-            <div id="student-live-stream-box" class="gesture-player hidden" style="margin-bottom:12px;">
-              <video id="remote-live-video" autoplay playsinline></video>
-              <div class="gesture-hud hidden"></div>
-              <div class="speed-pill hidden">⚡ 2x Speed</div>
-              <div class="player-bar">
-                <span class="player-hint">Hold: 2x • Left: Brightness • Right: Volume</span>
-                <div class="player-btns">
-                  <select class="quality-select" aria-label="Video Quality">
-                    <option value="Auto">Auto</option>
-                    <option value="1080p">1080p</option>
-                    <option value="720p" selected>720p</option>
-                    <option value="480p">480p</option>
-                    <option value="360p">360p</option>
-                  </select>
-                  <button type="button" class="fs-toggle-btn">Full Screen</button>
-                </div>
-              </div>
-            </div>
-
-            <!-- Interactive Smart Board -->
             <div class="board-wrap">
               <canvas id="whiteboard" width="800" height="450"></canvas>
-              <div id="board-tools" class="board-tools hidden">
+              <div id="board-tools" class="board-tools">
                 <div class="pen-colors">
                   <button type="button" class="swatch active" data-color="#0a0a0a" style="background:#0a0a0a;" title="Black"></button>
                   <button type="button" class="swatch" data-color="#0055ff" style="background:#0055ff;" title="Blue"></button>
@@ -170,8 +150,8 @@
               </div>
             </div>
 
-            <!-- Easy Teacher Controls -->
-            <div id="teacher-controls" class="control-grid hidden">
+            <!-- Teacher Controls -->
+            <div class="control-grid">
               <button type="button" id="btn-2nd-cam">2nd Phone Cam</button>
               <button type="button" id="btn-open-poll">Create Poll</button>
               <button type="button" id="btn-student-cams">Student Cams</button>
@@ -179,9 +159,8 @@
             </div>
           </div>
 
-          <!-- RIGHT / BOTTOM: STUDENT CAMS, POLLS & CHAT -->
+          <!-- Teacher Side Panel -->
           <div class="side-section">
-            <!-- Student Cameras Panel (Shows "None" when no students online) -->
             <div id="student-cams-panel" class="card-box hidden">
               <div class="poll-head">
                 <strong>Student Camera Control</strong>
@@ -192,27 +171,24 @@
               </div>
             </div>
 
-            <!-- Active Custom Poll -->
-            <div id="active-poll-box" class="card-box hidden">
+            <div id="teacher-poll-box" class="card-box hidden">
               <div class="poll-head">
-                <strong id="poll-question-text">Question</strong>
-                <span id="poll-timer" class="timer-pill">15s</span>
+                <strong id="t-poll-question">Question</strong>
+                <span id="t-poll-timer" class="timer-pill">15s</span>
               </div>
-              <div id="poll-options" class="poll-options"></div>
+              <div id="t-poll-options" class="poll-options"></div>
             </div>
 
-            <!-- Top-X Fastest Responders -->
-            <div id="leaderboard-box" class="card-box hidden">
+            <div id="teacher-leaderboard-box" class="card-box hidden">
               <h4>Top Fastest Responders</h4>
-              <ol id="leaderboard-list"></ol>
+              <ol id="t-leaderboard-list"></ol>
             </div>
 
-            <!-- Live Chat -->
             <div class="chat-box">
               <div class="chat-head">Live Class Chat</div>
-              <div id="chat-messages" class="chat-messages"></div>
-              <form id="chat-form" class="chat-form">
-                <input type="text" id="chat-input" placeholder="Send a message..." required />
+              <div id="t-chat-messages" class="chat-messages"></div>
+              <form id="t-chat-form" class="chat-form">
+                <input type="text" id="t-chat-input" placeholder="Message students..." required />
                 <button type="submit" class="btn-primary">Send</button>
               </form>
             </div>
@@ -220,15 +196,124 @@
         </div>
       </div>
 
-      <!-- FLOATING DRAGGABLE & HIDEABLE TEACHER CAMERA -->
+      <!-- Teacher Floating Draggable & On/Off Camera -->
       <div id="floating-teacher-cam" class="floating-cam">
         <div class="cam-bar" id="cam-drag-handle">
           <span id="cam-source-label">Teacher Cam</span>
-          <button type="button" id="hide-cam-btn" class="cam-btn">Hide</button>
+          <div style="display:flex;gap:4px;">
+            <button type="button" id="toggle-cam-power-btn" class="cam-btn">Off</button>
+            <button type="button" id="hide-cam-btn" class="cam-btn">Hide</button>
+          </div>
         </div>
         <video id="teacher-video" autoplay playsinline muted></video>
       </div>
       <button type="button" id="show-cam-btn" class="show-cam-pill hidden">Show Teacher Cam</button>
+    </main>
+
+    <!-- YOUTUBE-STYLE WATCH VIEW (FOR BOTH LIVE STREAM & RECORDED VIDEOS) -->
+    <main id="yt-watch-view" class="view live-clean-view">
+      <div class="yt-watch-shell">
+
+        <!-- 16:9 YouTube Player Stage with Gesture Controls -->
+        <div id="yt-player-container" class="yt-player-wrap gesture-player">
+          <!-- Mode A: Live Stream Stage (Only Smart Board + Floating Teacher Cam) -->
+          <div id="yt-live-stage" class="yt-live-stage hidden">
+            <canvas id="student-board-canvas" width="800" height="450" class="yt-board-stage"></canvas>
+          </div>
+
+          <!-- Mode B: Recorded Video Stage -->
+          <video id="yt-recorded-video" controls playsinline class="yt-rec-stage hidden"></video>
+
+          <div class="gesture-hud hidden"></div>
+          <div class="speed-pill hidden">⚡ 2x Speed</div>
+
+          <!-- YouTube Bottom Player Controls Bar -->
+          <div class="yt-controls-bar">
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span id="yt-live-badge" class="yt-live-indicator"><span class="yt-red-dot"></span> LIVE</span>
+              <span id="yt-player-gesture-tag" class="mini-gesture-green">Gesture: ON</span>
+            </div>
+            <div class="player-btns">
+              <select id="yt-quality-select" class="quality-select" aria-label="Video Quality">
+                <option value="Auto">Auto</option>
+                <option value="1080p">1080p</option>
+                <option value="720p" selected>720p</option>
+                <option value="480p">480p</option>
+                <option value="360p">360p</option>
+              </select>
+              <button type="button" id="yt-fs-btn" class="fs-toggle-btn">Full Screen</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Floating Draggable & Hideable Teacher Camera (Visible Anywhere on Screen in Live Mode) -->
+        <div id="student-floating-cam" class="floating-cam hidden">
+          <div class="cam-bar" id="student-cam-drag-handle">
+            <span>Teacher Cam</span>
+            <button type="button" id="student-hide-cam-btn" class="cam-btn">Off</button>
+          </div>
+          <video id="student-face-video" autoplay playsinline></video>
+        </div>
+        <button type="button" id="student-show-cam-pill" class="show-cam-pill hidden">Show Teacher Cam</button>
+
+        <!-- YouTube Video Title & Channel Bar -->
+        <div class="yt-info-section">
+          <h2 id="yt-watch-title" class="yt-video-title">Sony Mam Live</h2>
+          <p id="yt-watch-meta" class="yt-meta-line">Creative Education Online • Live Stream</p>
+
+          <div class="yt-channel-row">
+            <div class="yt-channel-left">
+              <img src="logo.svg" alt="Channel" class="yt-avatar" />
+              <div>
+                <strong>Creative Education Online</strong>
+                <span class="yt-sub-text">Official Educator</span>
+              </div>
+            </div>
+            <button type="button" id="yt-back-home-btn" class="yt-leave-btn">Back to Home</button>
+          </div>
+
+          <!-- YouTube Action Pills -->
+          <div class="yt-pills-row">
+            <button type="button" id="yt-like-btn" class="yt-pill">👍 <span id="yt-like-count">Like</span></button>
+            <button type="button" id="yt-cam-pill-btn" class="yt-pill">🎥 Teacher Cam On/Off</button>
+            <button type="button" id="yt-chat-pill-btn" class="yt-pill">💬 Live Chat</button>
+          </div>
+        </div>
+
+        <!-- Active Poll & Top-X Leaderboard -->
+        <div id="student-poll-box" class="yt-card hidden">
+          <div class="poll-head">
+            <strong id="s-poll-question">Question</strong>
+            <span id="s-poll-timer" class="timer-pill">15s</span>
+          </div>
+          <div id="s-poll-options" class="poll-options"></div>
+        </div>
+
+        <div id="student-leaderboard-box" class="yt-card hidden">
+          <h4>Top Fastest Responders</h4>
+          <ol id="s-leaderboard-list"></ol>
+        </div>
+
+        <!-- YouTube Live Chat / Comments Box -->
+        <div class="yt-chat-section">
+          <div class="yt-chat-header">
+            <strong id="yt-chat-heading">Live chat</strong>
+            <span class="muted-sm">Interactive feed</span>
+          </div>
+          <div id="s-chat-messages" class="yt-chat-feed"></div>
+          <form id="s-chat-form" class="yt-chat-input-row">
+            <input type="text" id="s-chat-input" placeholder="Say something..." required />
+            <button type="submit" class="yt-send-btn">➤</button>
+          </form>
+        </div>
+
+        <!-- Up Next Recorded Videos (Shown when watching a recorded lecture) -->
+        <div id="yt-up-next-section" class="hidden" style="margin-top:16px;">
+          <h3 style="font-size:15px;margin-bottom:10px;">Up Next Lectures</h3>
+          <div id="yt-up-next-list" class="video-grid"></div>
+        </div>
+
+      </div>
     </main>
 
     <!-- PROFILE VIEW -->
@@ -240,7 +325,7 @@
           <p id="profile-email" class="muted">student@gmail.com</p>
           <div class="meta-list">
             <div class="meta-row"><span>Roll Number</span><strong id="profile-roll">-</strong></div>
-            <div class="meta-row"><span>Device Access</span><strong>Unlimited Multi-Device</strong></div>
+            <div class="meta-row"><span>Online Classroom</span><strong>Connected</strong></div>
           </div>
           <button type="button" id="logout-btn" class="btn-outline full-width" style="margin-top:20px;">Sign Out</button>
         </div>
@@ -251,6 +336,7 @@
     <main id="settings-view" class="view">
       <div class="container">
         <h2>Settings</h2>
+        <div id="gesture-feedback-banner" class="feedback-banner hidden"></div>
         <div class="settings-stack">
           <div class="setting-row" id="contact-wa-row">
             <div>
@@ -259,19 +345,21 @@
             </div>
             <span class="wa-btn">WhatsApp</span>
           </div>
-          <div class="setting-row">
+
+          <!-- Gesture Video Player Interactive Toggle (Green = Active, Red = Deactivated) -->
+          <div class="setting-row" id="gesture-toggle-row">
             <div>
               <strong>Gesture Video Player</strong>
-              <p class="muted-sm">2x Hold, Swipe Brightness/Volume, Full/Half Screen</p>
+              <p class="muted-sm" id="gesture-sub-desc">2x Long Press, Left Brightness & Right Volume are ON</p>
             </div>
-            <span class="status-tag">Active</span>
+            <button type="button" id="gesture-toggle-btn" class="status-badge-green">Active</button>
           </div>
         </div>
       </div>
     </main>
 
-    <!-- BOTTOM NAVIGATION (NO 3-DOT MENUS) -->
-    <nav class="bottom-nav">
+    <!-- BOTTOM NAVIGATION (HIDDEN AUTOMATICALLY DURING LIVE STREAM) -->
+    <nav id="main-bottom-nav" class="bottom-nav">
       <button type="button" id="nav-home" class="nav-item active">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
         <span>Home</span>
@@ -303,12 +391,20 @@
     </div>
   </div>
 
-  <!-- MODAL: LIVE BANNER TITLE SETUP (PRIME VIDEO STYLE) -->
+  <!-- MODAL: START LIVE SETUP (TITLE + THUMBNAIL) -->
   <div id="live-title-modal" class="modal hidden">
     <div class="modal-card">
-      <h3>Start Live Broadcast</h3>
-      <p class="hint">Enter the headline shown on every student's Home Screen:</p>
-      <input type="text" id="custom-live-title-input" value="Sony Mam Live" placeholder="e.g. Sony Mam Live - Chapter 1" required />
+      <h3>Start Live Stream</h3>
+      <p class="hint">Set live headline and thumbnail for the Home Screen:</p>
+      <div class="field">
+        <label for="custom-live-title-input">Live Title *</label>
+        <input type="text" id="custom-live-title-input" value="Sony Mam Live" placeholder="e.g. Sony Mam Live" required />
+      </div>
+      <div class="field">
+        <label for="live-thumb-input">Live Thumbnail Image (Optional)</label>
+        <input type="file" id="live-thumb-input" accept="image/*" />
+      </div>
+      <img id="live-thumb-preview" class="thumb-preview hidden" alt="Live Thumbnail Preview" />
       <div class="modal-actions">
         <button type="button" id="cancel-live-title-btn" class="btn-outline">Cancel</button>
         <button type="button" id="confirm-go-live-btn" class="btn-primary">Go Live Now</button>
@@ -316,17 +412,43 @@
     </div>
   </div>
 
-  <!-- MODAL: UPLOAD VIDEO -->
+  <!-- MODAL: END STREAM CONFIRMATION (YES / NO) -->
+  <div id="end-stream-modal" class="modal hidden">
+    <div class="modal-card">
+      <h3>End Stream</h3>
+      <p class="hint">Are you sure you want to end this live stream? The recording will be saved and published for all students.</p>
+      <div class="modal-actions">
+        <button type="button" id="cancel-end-no-btn" class="btn-outline">No</button>
+        <button type="button" id="confirm-end-yes-btn" class="btn-danger-solid">Yes</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: UPLOAD VIDEO (WITH THUMBNAIL) -->
   <div id="upload-modal" class="modal hidden">
     <div class="modal-card">
       <h3>Upload Video Lecture</h3>
-      <input type="text" id="vid-title" placeholder="Lecture Title" required />
-      <select id="vid-subject">
-        <option value="Mathematics">Mathematics</option>
-        <option value="Science">Science</option>
-        <option value="Live Replay">Live Replay</option>
-      </select>
-      <input type="file" id="vid-file" accept="video/*" required />
+      <div class="field">
+        <label for="vid-title">Lecture Title *</label>
+        <input type="text" id="vid-title" placeholder="Enter lecture title" required />
+      </div>
+      <div class="field">
+        <label for="vid-subject">Subject *</label>
+        <select id="vid-subject">
+          <option value="Mathematics">Mathematics</option>
+          <option value="Science">Science</option>
+          <option value="Live Replay">Live Replay</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="vid-thumb">Thumbnail Image (Optional)</label>
+        <input type="file" id="vid-thumb" accept="image/*" />
+      </div>
+      <img id="vid-thumb-preview" class="thumb-preview hidden" alt="Video Thumbnail Preview" />
+      <div class="field">
+        <label for="vid-file">Video File *</label>
+        <input type="file" id="vid-file" accept="video/*" required />
+      </div>
       <div class="modal-actions">
         <button type="button" id="cancel-upload-btn" class="btn-outline">Cancel</button>
         <button type="button" id="confirm-upload-btn" class="btn-primary">Publish Video</button>
