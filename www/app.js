@@ -1,22 +1,26 @@
-const TEACHER_PASSWORD = "SonyPhuphi";
 const LIVE_ROOM_ID = "ceo-live-room-main";
 
+let teacherPassword = localStorage.getItem("ceo_teacher_pass") || "SonyPhuphi";
 let currentUser = JSON.parse(localStorage.getItem("ceo_user")) || null;
 let savedAccounts = JSON.parse(localStorage.getItem("ceo_google_accounts")) || [];
 let gestureEnabled = localStorage.getItem("ceo_gesture_enabled") !== "false";
 
 let isTeacher = false;
 let pendingAction = null;
+let pendingDeleteId = null;
 let chatLocked = false;
 let currentFilter = "All";
 let currentLiveTitle = "Sony Mam Live";
 let currentLiveThumb = null;
 let watchingLiveMode = false;
 
-// Smart Board State
+// Smart Board Pro State
 let penColor = "#0a0a0a";
-let penWidth = 3;
-let boardHistory = [];
+let toolMode = "pen";
+let boardBg = "white";
+let boardPages = [[]];
+let redoPages = [[]];
+let currentPageIdx = 0;
 
 // Live Stream & PeerJS State
 let liveStream = null;
@@ -26,17 +30,18 @@ let mainPeer = null;
 let studentDataConnections = [];
 let hostPairCode = null;
 let connectedStudents = [];
+let raisedHands = [];
 
 // Poll State
 let pollStartTime = 0;
 let pollAnswers = [];
 let currentPoll = null;
 
-// IndexedDB for Videos + Thumbnails
+// IndexedDB for Videos + Thumbnails + Delete
 let db = null;
 function initDB() {
   return new Promise((resolve) => {
-    const req = indexedDB.open("CEO_VideosDB_v3", 1);
+    const req = indexedDB.open("CEO_VideosDB_v4", 1);
     req.onupgradeneeded = (e) => {
       const database = e.target.result;
       if (!database.objectStoreNames.contains("videos")) {
@@ -56,6 +61,16 @@ function saveVideoToDB(videoObj) {
     if (!db) return resolve(false);
     const tx = db.transaction("videos", "readwrite");
     tx.objectStore("videos").add(videoObj);
+    tx.oncomplete = () => resolve(true);
+    tx.onerror = () => resolve(false);
+  });
+}
+
+function deleteVideoFromDB(id) {
+  return new Promise((resolve) => {
+    if (!db) return resolve(false);
+    const tx = db.transaction("videos", "readwrite");
+    tx.objectStore("videos").delete(id);
     tx.oncomplete = () => resolve(true);
     tx.onerror = () => resolve(false);
   });
@@ -92,8 +107,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   bindAllEvents();
   setupDraggableElement(document.getElementById("floating-teacher-cam"), document.getElementById("cam-drag-handle"), ["hide-cam-btn", "toggle-cam-power-btn"]);
   setupDraggableElement(document.getElementById("student-floating-cam"), document.getElementById("student-cam-drag-handle"), ["student-hide-cam-btn"]);
-  setupWhiteboard();
-  attachYouTubeGestureControls();
+  setupSmartBoard();
+  setupCustomYouTubePlayer();
   renderVideos("All");
   renderStudentCamsList();
 });
@@ -110,7 +125,7 @@ function updateGestureUI(showToast) {
   }
   if (desc) {
     desc.textContent = gestureEnabled
-      ? "ON: Hold for 2x Speed, Left Swipe Brightness & Right Swipe Volume"
+      ? "ON: Hold for 2x Speed, Double-Tap Seek, Brightness & Volume"
       : "OFF: Tap Active button to enable video touch gestures";
   }
   if (playerTag) {
@@ -119,8 +134,8 @@ function updateGestureUI(showToast) {
   }
   if (showToast && banner) {
     banner.textContent = gestureEnabled
-      ? "Gesture Video Player Activated (Green)"
-      : "Gesture Video Player Deactivated (Red)";
+      ? "Gesture Video Player Activated"
+      : "Gesture Video Player Deactivated";
     banner.style.background = gestureEnabled ? "#16a34a" : "#dc2626";
     banner.classList.remove("hidden");
     clearTimeout(window._gestureToastTimer);
@@ -173,11 +188,25 @@ function bindAllEvents() {
     location.reload();
   });
 
-  // Gesture Video Player Toggle (Both Row & Button)
+  // Gesture Video Player Toggle
   document.getElementById("gesture-toggle-row").addEventListener("click", () => {
     gestureEnabled = !gestureEnabled;
     localStorage.setItem("ceo_gesture_enabled", String(gestureEnabled));
     updateGestureUI(true);
+  });
+
+  // Change Teacher Password
+  document.getElementById("change-pass-row").addEventListener("click", () => openModal("change-pass-modal"));
+  document.getElementById("cancel-chg-pass-btn").addEventListener("click", () => closeModal("change-pass-modal"));
+  document.getElementById("save-chg-pass-btn").addEventListener("click", () => {
+    const oldP = document.getElementById("old-pass-input").value;
+    const newP = document.getElementById("new-pass-input").value.trim();
+    if (oldP !== teacherPassword) return alert("Current password is incorrect.");
+    if (newP.length < 4) return alert("New password must be at least 4 characters.");
+    teacherPassword = newP;
+    localStorage.setItem("ceo_teacher_pass", teacherPassword);
+    closeModal("change-pass-modal");
+    alert("Teacher password updated.");
   });
 
   // Subject Tabs
@@ -190,7 +219,7 @@ function bindAllEvents() {
     });
   });
 
-  // 3. Password Verification (SonyPhuphi)
+  // 3. Password Verification
   document.getElementById("go-live-btn").addEventListener("click", () => {
     pendingAction = "GO_LIVE";
     openModal("password-modal");
@@ -202,12 +231,17 @@ function bindAllEvents() {
   });
 
   document.getElementById("cancel-pass-btn").addEventListener("click", () => closeModal("password-modal"));
-  document.getElementById("verify-pass-btn").addEventListener("click", () => {
+  document.getElementById("verify-pass-btn").addEventListener("click", async () => {
     const pass = document.getElementById("teacher-pass-input").value;
-    if (pass === TEACHER_PASSWORD) {
+    if (pass === teacherPassword) {
       closeModal("password-modal");
       if (pendingAction === "GO_LIVE") openModal("live-title-modal");
       if (pendingAction === "UPLOAD_VIDEO") openModal("upload-modal");
+      if (pendingAction === "DELETE_VIDEO" && pendingDeleteId !== null) {
+        await deleteVideoFromDB(pendingDeleteId);
+        pendingDeleteId = null;
+        renderVideos(currentFilter);
+      }
     } else {
       document.getElementById("pass-error").classList.remove("hidden");
     }
@@ -239,13 +273,10 @@ function bindAllEvents() {
     startTeacherLiveBroadcast(currentLiveTitle, currentLiveThumb);
   });
 
-  // Join Live from Prime Video Banner
+  // Join Live from Prime Banner
   document.getElementById("join-prime-live-btn").addEventListener("click", () => {
-    if (isTeacher) {
-      enterDistractionFreeView("teacher-live-view");
-    } else {
-      joinLiveAsStudent();
-    }
+    if (isTeacher) enterDistractionFreeView("teacher-live-view");
+    else joinLiveAsStudent();
   });
 
   // 4. Upload Video Modal
@@ -340,28 +371,99 @@ function bindAllEvents() {
     pill.classList.toggle("hidden", isHidden);
   });
 
-  // Smart Board Tools
+  // Smart Board Controls
   document.querySelectorAll(".swatch").forEach(sw => {
     sw.addEventListener("click", () => {
       document.querySelectorAll(".swatch").forEach(s => s.classList.remove("active"));
       sw.classList.add("active");
       penColor = sw.getAttribute("data-color");
-      penWidth = 3;
+      if (toolMode === "eraser") {
+        toolMode = "pen";
+        document.getElementById("tool-mode-select").value = "pen";
+      }
     });
   });
-  document.getElementById("eraser-btn").addEventListener("click", () => {
-    penColor = "#ffffff";
-    penWidth = 18;
-  });
-  document.getElementById("clear-board-btn").addEventListener("click", () => {
-    clearBoard();
-    boardHistory = [];
-    broadcastToStudents({ type: "CLEAR_BOARD" });
+
+  document.getElementById("tool-mode-select").addEventListener("change", (e) => {
+    toolMode = e.target.value;
   });
 
-  // Teacher Panel Buttons
+  document.getElementById("bg-preset-select").addEventListener("change", (e) => {
+    boardBg = e.target.value;
+    redrawSmartBoard();
+    syncBoardStateToStudents();
+  });
+
+  document.getElementById("board-preset-select").addEventListener("change", (e) => {
+    const val = e.target.value;
+    if (!val) return;
+    insertBoardPreset(val);
+    e.target.value = "";
+  });
+
+  document.getElementById("btn-undo-board").addEventListener("click", () => {
+    const list = boardPages[currentPageIdx];
+    if (list.length > 0) {
+      redoPages[currentPageIdx].push(list.pop());
+      redrawSmartBoard();
+      syncBoardStateToStudents();
+    }
+  });
+
+  document.getElementById("btn-redo-board").addEventListener("click", () => {
+    const rList = redoPages[currentPageIdx];
+    if (rList.length > 0) {
+      boardPages[currentPageIdx].push(rList.pop());
+      redrawSmartBoard();
+      syncBoardStateToStudents();
+    }
+  });
+
+  document.getElementById("btn-prev-page").addEventListener("click", () => {
+    if (currentPageIdx > 0) {
+      currentPageIdx--;
+      updatePageIndicator();
+      redrawSmartBoard();
+      syncBoardStateToStudents();
+    }
+  });
+
+  document.getElementById("btn-next-page").addEventListener("click", () => {
+    currentPageIdx++;
+    if (!boardPages[currentPageIdx]) {
+      boardPages[currentPageIdx] = [];
+      redoPages[currentPageIdx] = [];
+    }
+    updatePageIndicator();
+    redrawSmartBoard();
+    syncBoardStateToStudents();
+  });
+
+  document.getElementById("btn-export-board").addEventListener("click", () => {
+    const canvas = document.getElementById("whiteboard");
+    const link = document.createElement("a");
+    link.download = `SmartBoard_Page_${currentPageIdx + 1}.png`;
+    link.href = canvas.toDataURL("image/png");
+    link.click();
+  });
+
+  document.getElementById("clear-board-btn").addEventListener("click", () => {
+    boardPages[currentPageIdx] = [];
+    redoPages[currentPageIdx] = [];
+    redrawSmartBoard();
+    syncBoardStateToStudents();
+  });
+
+  // Teacher Action Buttons
   document.getElementById("btn-2nd-cam").addEventListener("click", openHostCamPairing);
   document.getElementById("btn-open-poll").addEventListener("click", () => openModal("poll-modal"));
+  document.getElementById("btn-quick-quiz").addEventListener("click", () => {
+    currentPoll = { q: "Quick Buzzer: Select Option A, B, C, or D", opts: ["Option A", "Option B", "Option C", "Option D"], correct: 0, sec: 12 };
+    pollAnswers = [];
+    broadcastToStudents({ type: "POLL_START", poll: currentPoll });
+    renderStudentPoll(currentPoll);
+  });
+
   document.getElementById("btn-student-cams").addEventListener("click", () => {
     document.getElementById("student-cams-panel").classList.toggle("hidden");
     renderStudentCamsList();
@@ -369,6 +471,15 @@ function bindAllEvents() {
   document.getElementById("close-student-cams").addEventListener("click", () => {
     document.getElementById("student-cams-panel").classList.add("hidden");
   });
+
+  document.getElementById("btn-raise-hand-list").addEventListener("click", () => {
+    document.getElementById("raise-hand-panel").classList.toggle("hidden");
+    renderRaiseHandList();
+  });
+  document.getElementById("close-raise-hands").addEventListener("click", () => {
+    document.getElementById("raise-hand-panel").classList.add("hidden");
+  });
+
   document.getElementById("btn-lock-chat").addEventListener("click", () => {
     chatLocked = !chatLocked;
     document.getElementById("btn-lock-chat").textContent = chatLocked ? "Unlock Chat" : "Lock Chat";
@@ -377,12 +488,35 @@ function bindAllEvents() {
     broadcastToStudents({ type: "CHAT_LOCK", locked: chatLocked });
   });
 
-  // Student YouTube Action Pills
+  // Student Action Pills
   let liked = false;
   document.getElementById("yt-like-btn").addEventListener("click", () => {
     liked = !liked;
     document.getElementById("yt-like-count").textContent = liked ? "Liked" : "Like";
   });
+
+  document.getElementById("yt-hand-pill-btn").addEventListener("click", () => {
+    if (!watchingLiveMode) return;
+    if (window.teacherConn && window.teacherConn.open) {
+      window.teacherConn.send({ type: "RAISE_HAND", name: currentUser.name, roll: currentUser.roll });
+      appendChatMessage("System", "You raised your hand.", true);
+    }
+  });
+
+  document.getElementById("yt-bookmark-pill-btn").addEventListener("click", () => {
+    const recVid = document.getElementById("yt-recorded-video");
+    if (!recVid || watchingLiveMode) return;
+    const t = recVid.currentTime;
+    const bar = document.getElementById("yt-bookmarks-bar");
+    bar.classList.remove("hidden");
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "btn-ghost-sm";
+    chip.textContent = `Bookmark ${formatTime(t)}`;
+    chip.addEventListener("click", () => { recVid.currentTime = t; });
+    bar.appendChild(chip);
+  });
+
   document.getElementById("yt-chat-pill-btn").addEventListener("click", () => {
     document.getElementById("s-chat-input").focus();
   });
@@ -395,7 +529,7 @@ function bindAllEvents() {
   document.getElementById("cancel-poll-btn").addEventListener("click", () => closeModal("poll-modal"));
   document.getElementById("launch-poll-btn").addEventListener("click", launchPoll);
 
-  // Teacher & Student Live Chat Forms
+  // Live Chat Forms
   document.getElementById("t-chat-form").addEventListener("submit", (e) => {
     e.preventDefault();
     const input = document.getElementById("t-chat-input");
@@ -515,13 +649,18 @@ function hidePrimeLiveBanner() {
   document.getElementById("prime-live-banner").classList.add("hidden");
 }
 
-// TEACHER: Start Live Broadcast (Clear Mic Audio + Local Mobile Camera/Mic Recording)
+// TEACHER LIVE BROADCAST
 async function startTeacherLiveBroadcast(liveTitle, thumbUrl) {
   isTeacher = true;
   connectedStudents = [];
-  boardHistory = [];
-  clearBoard();
+  raisedHands = [];
+  boardPages = [[]];
+  redoPages = [[]];
+  currentPageIdx = 0;
+  updatePageIndicator();
+  redrawSmartBoard();
   renderStudentCamsList();
+  renderRaiseHandList();
 
   showPrimeLiveBanner(liveTitle, `Hosted by ${currentUser.name} • Live Stream Active`, thumbUrl);
   enterDistractionFreeView("teacher-live-view");
@@ -555,15 +694,17 @@ async function startTeacherLiveBroadcast(liveTitle, thumbUrl) {
             appendChatMessage("System", `${data.name} (${data.roll}) joined the stream.`, true);
           }
           conn.send({ type: "LIVE_STATUS", live: true, title: currentLiveTitle, teacher: currentUser.name, thumb: currentLiveThumb });
-          if (boardHistory.length > 0) {
-            conn.send({ type: "BOARD_SYNC", history: boardHistory });
-          }
-          if (liveStream) {
-            mainPeer.call(data.peerId, liveStream);
-          }
+          conn.send({ type: "FULL_BOARD_SYNC", bg: boardBg, items: boardPages[currentPageIdx] });
+          if (liveStream) mainPeer.call(data.peerId, liveStream);
         } else if (data.type === "CHAT") {
           appendChatMessage(data.sender, data.text, false);
           broadcastToStudents(data);
+        } else if (data.type === "RAISE_HAND") {
+          if (!raisedHands.some(h => h.roll === data.roll)) {
+            raisedHands.push({ name: data.name, roll: data.roll });
+            renderRaiseHandList();
+            appendChatMessage("System", `${data.name} raised their hand.`, true);
+          }
         } else if (data.type === "POLL_ANSWER") {
           if (currentPoll && data.idx === currentPoll.correct) {
             pollAnswers.push({ name: data.name, time: data.time });
@@ -580,7 +721,14 @@ function broadcastToStudents(payload) {
   });
 }
 
-// STUDENT: Discover Live Class
+function syncBoardStateToStudents() {
+  broadcastToStudents({
+    type: "FULL_BOARD_SYNC",
+    bg: boardBg,
+    items: boardPages[currentPageIdx]
+  });
+}
+
 function discoverLiveClassForStudents() {
   if (isTeacher || typeof Peer === "undefined") return;
   const probePeer = new Peer();
@@ -597,7 +745,7 @@ function discoverLiveClassForStudents() {
   });
 }
 
-// STUDENT: Open YouTube Watch Page for Live Stream
+// STUDENT YOUTUBE WATCH PAGE (LIVE MODE)
 function joinLiveAsStudent() {
   isTeacher = false;
   watchingLiveMode = true;
@@ -605,17 +753,27 @@ function joinLiveAsStudent() {
 
   document.getElementById("yt-live-stage").classList.remove("hidden");
   document.getElementById("yt-recorded-video").classList.add("hidden");
+  document.getElementById("yt-center-play-btn").classList.add("hidden");
+  document.getElementById("yt-mini-play-btn").classList.add("hidden");
+  document.getElementById("yt-time-display").classList.add("hidden");
   document.getElementById("yt-live-badge").classList.remove("hidden");
   document.getElementById("yt-cam-pill-btn").classList.remove("hidden");
+  document.getElementById("yt-hand-pill-btn").classList.remove("hidden");
+  document.getElementById("yt-bookmark-pill-btn").classList.add("hidden");
+  document.getElementById("yt-bookmarks-bar").classList.add("hidden");
   document.getElementById("yt-up-next-section").classList.add("hidden");
   document.getElementById("yt-chat-heading").textContent = "Live chat";
 
-  // Show Floating Draggable Teacher Camera
+  document.getElementById("yt-timeline-fill").style.width = "100%";
+  document.getElementById("yt-timeline-thumb").style.left = "100%";
+
   document.getElementById("student-floating-cam").classList.remove("hidden");
   document.getElementById("student-show-cam-pill").classList.add("hidden");
 
   document.getElementById("yt-watch-title").textContent = currentLiveTitle;
   document.getElementById("yt-watch-meta").textContent = "Creative Education Online • Live Stream";
+
+  renderBoardItemsOnCanvas(document.getElementById("student-board-canvas"), "white", []);
 
   if (typeof Peer === "undefined") {
     appendChatMessage("System", "Internet connection required for live stream.", true);
@@ -628,25 +786,16 @@ function joinLiveAsStudent() {
     const conn = mainPeer.connect(LIVE_ROOM_ID);
     window.teacherConn = conn;
     conn.on("open", () => {
-      conn.send({
-        type: "JOIN_STUDENT",
-        name: currentUser.name,
-        roll: currentUser.roll,
-        peerId: myId
-      });
+      conn.send({ type: "JOIN_STUDENT", name: currentUser.name, roll: currentUser.roll, peerId: myId });
     });
     conn.on("data", (data) => {
       if (data.type === "CHAT") appendChatMessage(data.sender, data.text, false);
       if (data.type === "CHAT_LOCK") chatLocked = data.locked;
-      if (data.type === "DRAW") drawStrokeOnCanvas(document.getElementById("student-board-canvas"), data);
-      if (data.type === "BOARD_SYNC") {
-        const sCanvas = document.getElementById("student-board-canvas");
-        sCanvas.getContext("2d").clearRect(0, 0, sCanvas.width, sCanvas.height);
-        data.history.forEach(step => drawStrokeOnCanvas(sCanvas, step));
+      if (data.type === "FULL_BOARD_SYNC") {
+        renderBoardItemsOnCanvas(document.getElementById("student-board-canvas"), data.bg, data.items);
       }
-      if (data.type === "CLEAR_BOARD") {
-        const sCanvas = document.getElementById("student-board-canvas");
-        sCanvas.getContext("2d").clearRect(0, 0, sCanvas.width, sCanvas.height);
+      if (data.type === "LASER_PING") {
+        flashLaserDot(document.getElementById("student-board-canvas"), data.x, data.y);
       }
       if (data.type === "POLL_START") renderStudentPoll(data.poll);
       if (data.type === "POLL_END") renderLeaderboardFromHost(data.results);
@@ -671,7 +820,7 @@ function joinLiveAsStudent() {
   });
 }
 
-// STUDENT: Open YouTube Watch Page for Recorded Videos
+// STUDENT YOUTUBE WATCH PAGE (RECORDED VIDEO MODE)
 async function openRecordedVideoInYouTubeView(videoObj, allVideos) {
   isTeacher = false;
   watchingLiveMode = false;
@@ -680,10 +829,18 @@ async function openRecordedVideoInYouTubeView(videoObj, allVideos) {
   document.getElementById("yt-live-stage").classList.add("hidden");
   document.getElementById("yt-live-badge").classList.add("hidden");
   document.getElementById("yt-cam-pill-btn").classList.add("hidden");
+  document.getElementById("yt-hand-pill-btn").classList.add("hidden");
+  document.getElementById("yt-bookmark-pill-btn").classList.remove("hidden");
+  document.getElementById("yt-bookmarks-bar").innerHTML = "";
+  document.getElementById("yt-bookmarks-bar").classList.add("hidden");
   document.getElementById("student-floating-cam").classList.add("hidden");
   document.getElementById("student-show-cam-pill").classList.add("hidden");
   document.getElementById("student-poll-box").classList.add("hidden");
   document.getElementById("student-leaderboard-box").classList.add("hidden");
+
+  document.getElementById("yt-center-play-btn").classList.remove("hidden");
+  document.getElementById("yt-mini-play-btn").classList.remove("hidden");
+  document.getElementById("yt-time-display").classList.remove("hidden");
 
   const recVid = document.getElementById("yt-recorded-video");
   recVid.classList.remove("hidden");
@@ -696,7 +853,6 @@ async function openRecordedVideoInYouTubeView(videoObj, allVideos) {
   document.getElementById("yt-chat-heading").textContent = "Class Comments";
   document.getElementById("s-chat-messages").innerHTML = `<div class="chat-msg" style="color:var(--muted);"><em>Welcome to ${videoObj.title}</em></div>`;
 
-  // Populate Up Next list
   const upNextSec = document.getElementById("yt-up-next-section");
   const upNextList = document.getElementById("yt-up-next-list");
   const others = allVideos.filter(item => item.id !== videoObj.id);
@@ -739,8 +895,6 @@ function startAutoRecording(stream) {
       if (recordedChunks.length > 0) {
         const blob = new Blob(recordedChunks, { type: "video/webm" });
         const dateStr = new Date().toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
-
-        // 1. Save to App Public Lectures
         await saveVideoToDB({
           title: `${currentLiveTitle} (${dateStr})`,
           subject: "Live Replay",
@@ -749,7 +903,6 @@ function startAutoRecording(stream) {
           date: dateStr
         });
 
-        // 2. Also download recording file directly to Teacher's mobile storage
         const dlUrl = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = dlUrl;
@@ -769,9 +922,7 @@ function startAutoRecording(stream) {
 
 function finalizeEndStreamForTeacher() {
   broadcastToStudents({ type: "STREAM_ENDED" });
-  if (mediaRecorder && mediaRecorder.state !== "inactive") {
-    mediaRecorder.stop();
-  }
+  if (mediaRecorder && mediaRecorder.state !== "inactive") mediaRecorder.stop();
   if (liveStream) {
     liveStream.getTracks().forEach(t => t.stop());
     liveStream = null;
@@ -782,12 +933,13 @@ function finalizeEndStreamForTeacher() {
   }
   hidePrimeLiveBanner();
   connectedStudents = [];
+  raisedHands = [];
   renderStudentCamsList();
   isTeacher = false;
   exitDistractionFreeView();
 }
 
-// 2nd Mobile Camera Pairing (With Clear Mic Audio)
+// 2nd Phone Camera Pairing
 function openHostCamPairing() {
   document.getElementById("host-pair-section").classList.remove("hidden");
   openModal("cam-pair-modal");
@@ -849,6 +1001,26 @@ function renderStudentCamsList() {
   `).join("");
 }
 
+function renderRaiseHandList() {
+  document.getElementById("hand-count").textContent = String(raisedHands.length);
+  const list = document.getElementById("raise-hand-list");
+  if (!raisedHands.length) {
+    list.innerHTML = `<div class="empty-cam-state">None</div>`;
+    return;
+  }
+  list.innerHTML = raisedHands.map((h, idx) => `
+    <div class="student-cam-row">
+      <span><strong>${h.name}</strong> (${h.roll})</span>
+      <button type="button" class="btn-ghost-sm" onclick="dismissRaisedHand(${idx})">Done</button>
+    </div>
+  `).join("");
+}
+
+window.dismissRaisedHand = function(idx) {
+  raisedHands.splice(idx, 1);
+  renderRaiseHandList();
+};
+
 window.toggleSingleStudentCam = function(idx) {
   const st = connectedStudents[idx];
   if (!st) return;
@@ -859,7 +1031,7 @@ window.toggleSingleStudentCam = function(idx) {
   appendChatMessage("System", `${st.name}'s camera set to ${st.camOn ? "ON" : "OFF"}.`, true);
 };
 
-// Draggable Floating Camera Helper (Works for Teacher & Student)
+// Draggable Floating Camera Helper
 function setupDraggableElement(box, handle, ignoreIds) {
   if (!box || !handle) return;
   let offsetX = 0, offsetY = 0, dragging = false;
@@ -882,14 +1054,17 @@ function setupDraggableElement(box, handle, ignoreIds) {
   handle.addEventListener("pointerup", () => { dragging = false; });
 }
 
-// Smart Board Drawing + Sync to Students
-function setupWhiteboard() {
+// =========================================================================
+// PRO SMART BOARD ENGINE (BACKGROUNDS, SHAPES, PRESETS, LASER, MULTI-PAGE)
+// =========================================================================
+function updatePageIndicator() {
+  document.getElementById("page-indicator").textContent = `${currentPageIdx + 1}/${boardPages.length}`;
+}
+
+function setupSmartBoard() {
   const canvas = document.getElementById("whiteboard");
-  const ctx = canvas.getContext("2d");
-  ctx.lineCap = "round";
-  ctx.lineJoin = "round";
   let drawing = false;
-  let lastPos = null;
+  let currentItem = null;
 
   function getPos(e) {
     const rect = canvas.getBoundingClientRect();
@@ -901,41 +1076,188 @@ function setupWhiteboard() {
 
   canvas.addEventListener("pointerdown", (e) => {
     if (!isTeacher) return;
+    const pos = getPos(e);
+
+    if (toolMode === "laser") {
+      flashLaserDot(canvas, pos.x, pos.y);
+      broadcastToStudents({ type: "LASER_PING", x: pos.x, y: pos.y });
+      return;
+    }
+
     drawing = true;
-    lastPos = getPos(e);
-    ctx.beginPath();
-    ctx.moveTo(lastPos.x, lastPos.y);
+    redoPages[currentPageIdx] = [];
+
+    if (toolMode === "pen" || toolMode === "highlighter" || toolMode === "eraser") {
+      currentItem = {
+        kind: "stroke",
+        mode: toolMode,
+        color: toolMode === "eraser" ? (boardBg === "black" ? "#111111" : "#ffffff") : penColor,
+        points: [pos]
+      };
+    } else {
+      currentItem = {
+        kind: "shape",
+        shape: toolMode,
+        color: penColor,
+        start: pos,
+        end: pos
+      };
+    }
+    boardPages[currentPageIdx].push(currentItem);
   });
 
   canvas.addEventListener("pointermove", (e) => {
-    if (!drawing || !isTeacher) return;
+    if (!drawing || !isTeacher || !currentItem) return;
     const pos = getPos(e);
-    const strokeData = { type: "DRAW", from: lastPos, to: pos, color: penColor, width: penWidth };
-    drawStrokeOnCanvas(canvas, strokeData);
-    boardHistory.push(strokeData);
-    broadcastToStudents(strokeData);
-    lastPos = pos;
+    if (currentItem.kind === "stroke") {
+      currentItem.points.push(pos);
+    } else {
+      currentItem.end = pos;
+    }
+    redrawSmartBoard();
   });
 
-  canvas.addEventListener("pointerup", () => { drawing = false; });
-  canvas.addEventListener("pointerleave", () => { drawing = false; });
+  function finishDraw() {
+    if (!drawing) return;
+    drawing = false;
+    currentItem = null;
+    syncBoardStateToStudents();
+  }
+
+  canvas.addEventListener("pointerup", finishDraw);
+  canvas.addEventListener("pointerleave", finishDraw);
 }
 
-function drawStrokeOnCanvas(canvas, data) {
+function insertBoardPreset(presetType) {
+  const color = boardBg === "black" ? "#ffffff" : "#0a0a0a";
+  const items = boardPages[currentPageIdx];
+  if (presetType === "axis") {
+    items.push({ kind: "shape", shape: "arrow", color, start: { x: 400, y: 410 }, end: { x: 400, y: 40 } });
+    items.push({ kind: "shape", shape: "arrow", color, start: { x: 100, y: 225 }, end: { x: 700, y: 225 } });
+  } else if (presetType === "venn") {
+    items.push({ kind: "shape", shape: "circle", color: "#0055ff", start: { x: 330, y: 225 }, end: { x: 460, y: 225 } });
+    items.push({ kind: "shape", shape: "circle", color: "#e60023", start: { x: 470, y: 225 }, end: { x: 600, y: 225 } });
+  } else if (presetType === "table") {
+    items.push({ kind: "shape", shape: "rect", color, start: { x: 120, y: 60 }, end: { x: 680, y: 390 } });
+    items.push({ kind: "shape", shape: "line", color, start: { x: 400, y: 60 }, end: { x: 400, y: 390 } });
+    items.push({ kind: "shape", shape: "line", color, start: { x: 120, y: 130 }, end: { x: 680, y: 130 } });
+  } else if (presetType === "geo") {
+    items.push({ kind: "shape", shape: "triangle", color: "#00a843", start: { x: 150, y: 80 }, end: { x: 370, y: 360 } });
+    items.push({ kind: "shape", shape: "circle", color: "#0055ff", start: { x: 540, y: 220 }, end: { x: 670, y: 220 } });
+  }
+  redrawSmartBoard();
+  syncBoardStateToStudents();
+}
+
+function redrawSmartBoard() {
+  renderBoardItemsOnCanvas(document.getElementById("whiteboard"), boardBg, boardPages[currentPageIdx]);
+}
+
+function renderBoardItemsOnCanvas(canvas, bgType, items) {
   if (!canvas) return;
   const ctx = canvas.getContext("2d");
-  ctx.lineCap = "round";
-  ctx.strokeStyle = data.color;
-  ctx.lineWidth = data.width;
-  ctx.beginPath();
-  ctx.moveTo(data.from.x, data.from.y);
-  ctx.lineTo(data.to.x, data.to.y);
-  ctx.stroke();
+  const w = canvas.width;
+  const h = canvas.height;
+
+  // Draw Background
+  ctx.globalAlpha = 1.0;
+  ctx.fillStyle = bgType === "black" ? "#111111" : "#ffffff";
+  ctx.fillRect(0, 0, w, h);
+
+  if (bgType === "grid") {
+    ctx.strokeStyle = "#e2e8f0";
+    ctx.lineWidth = 1;
+    for (let x = 0; x <= w; x += 32) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
+    for (let y = 0; y <= h; y += 32) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
+  } else if (bgType === "ruled") {
+    ctx.strokeStyle = "#cbd5e1";
+    ctx.lineWidth = 1;
+    for (let y = 40; y <= h; y += 34) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
+  } else if (bgType === "dots") {
+    ctx.fillStyle = "#94a3b8";
+    for (let x = 24; x < w; x += 28) {
+      for (let y = 24; y < h; y += 28) {
+        ctx.fillRect(x, y, 2, 2);
+      }
+    }
+  }
+
+  // Draw Strokes & Shapes
+  (items || []).forEach(item => {
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+
+    if (item.kind === "stroke" && item.points.length > 0) {
+      ctx.save();
+      if (item.mode === "highlighter") {
+        ctx.globalAlpha = 0.35;
+        ctx.lineWidth = 18;
+      } else if (item.mode === "eraser") {
+        ctx.globalAlpha = 1.0;
+        ctx.lineWidth = 22;
+      } else {
+        ctx.globalAlpha = 1.0;
+        ctx.lineWidth = 3.5;
+      }
+      ctx.strokeStyle = item.color;
+      ctx.beginPath();
+      ctx.moveTo(item.points[0].x, item.points[0].y);
+      for (let i = 1; i < item.points.length; i++) {
+        ctx.lineTo(item.points[i].x, item.points[i].y);
+      }
+      ctx.stroke();
+      ctx.restore();
+    } else if (item.kind === "shape") {
+      ctx.save();
+      ctx.globalAlpha = 1.0;
+      ctx.strokeStyle = item.color;
+      ctx.lineWidth = 3.5;
+      const sx = item.start.x, sy = item.start.y;
+      const ex = item.end.x, ey = item.end.y;
+
+      ctx.beginPath();
+      if (item.shape === "line") {
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(ex, ey);
+      } else if (item.shape === "arrow") {
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(ex, ey);
+        const angle = Math.atan2(ey - sy, ex - sx);
+        const head = 15;
+        ctx.lineTo(ex - head * Math.cos(angle - Math.PI / 6), ey - head * Math.sin(angle - Math.PI / 6));
+        ctx.moveTo(ex, ey);
+        ctx.lineTo(ex - head * Math.cos(angle + Math.PI / 6), ey - head * Math.sin(angle + Math.PI / 6));
+      } else if (item.shape === "rect") {
+        ctx.strokeRect(sx, sy, ex - sx, ey - sy);
+      } else if (item.shape === "circle") {
+        const r = Math.hypot(ex - sx, ey - sy);
+        ctx.arc(sx, sy, r, 0, Math.PI * 2);
+      } else if (item.shape === "triangle") {
+        ctx.moveTo((sx + ex) / 2, sy);
+        ctx.lineTo(ex, ey);
+        ctx.lineTo(sx, ey);
+        ctx.closePath();
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+  });
 }
 
-function clearBoard() {
-  const canvas = document.getElementById("whiteboard");
-  canvas.getContext("2d").clearRect(0, 0, canvas.width, canvas.height);
+function flashLaserDot(canvas, x, y) {
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
+  ctx.save();
+  ctx.fillStyle = "#ff1e1e";
+  ctx.shadowColor = "#ff1e1e";
+  ctx.shadowBlur = 14;
+  ctx.beginPath();
+  ctx.arc(x, y, 8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  setTimeout(() => {
+    if (isTeacher) redrawSmartBoard();
+  }, 550);
 }
 
 // Polls & Top-X Speed Leaderboard
@@ -1040,15 +1362,32 @@ function appendChatMessage(sender, text, isSystem) {
   box.scrollTop = box.scrollHeight;
 }
 
-// YOUTUBE PLAYER GESTURES (Long Press 2x, Left Brightness, Right Volume, Quality, Full/Half Screen)
-function attachYouTubeGestureControls() {
-  const container = document.getElementById("yt-player-container");
-  if (!container) return;
+function formatTime(sec) {
+  if (!isFinite(sec) || sec < 0) return "0:00";
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${m}:${s < 10 ? "0" : ""}${s}`;
+}
 
-  const hud = container.querySelector(".gesture-hud");
-  const speedPill = container.querySelector(".speed-pill");
+// =========================================================================
+// CUSTOM STYLISH YOUTUBE PLAYER + SLOW-MOTION RAINBOW TIMELINE + 16:9 ROTATE
+// =========================================================================
+function setupCustomYouTubePlayer() {
+  const container = document.getElementById("yt-player-container");
+  const recVid = document.getElementById("yt-recorded-video");
+  const centerPlayBtn = document.getElementById("yt-center-play-btn");
+  const miniPlayBtn = document.getElementById("yt-mini-play-btn");
+  const timelineWrap = document.getElementById("yt-timeline-wrap");
+  const timelineFill = document.getElementById("yt-timeline-fill");
+  const timelineThumb = document.getElementById("yt-timeline-thumb");
+  const timeDisplay = document.getElementById("yt-time-display");
+
+  const hud = document.getElementById("yt-gesture-hud");
+  const speedPill = document.getElementById("yt-speed-pill");
   const fsBtn = document.getElementById("yt-fs-btn");
-  const qualitySel = document.getElementById("yt-quality-select");
+  const gearBtn = document.getElementById("yt-playback-gear-btn");
+  const sheet = document.getElementById("yt-settings-sheet");
+  const closeSheetBtn = document.getElementById("yt-close-sheet-btn");
 
   let brightness = 1.0;
   let volumeLevel = 1.0;
@@ -1058,23 +1397,129 @@ function attachYouTubeGestureControls() {
   let holdTimer = null;
   let is2xActive = false;
   let hudTimeout = null;
+  let lastTapTime = 0;
+  let baseSpeed = 1.0;
+  let boostOn = false;
+  let audioCtx = null;
+  let gainNode = null;
 
   function showHud(text) {
     hud.textContent = text;
     hud.classList.remove("hidden");
     clearTimeout(hudTimeout);
-    hudTimeout = setTimeout(() => hud.classList.add("hidden"), 900);
+    hudTimeout = setTimeout(() => hud.classList.add("hidden"), 950);
   }
 
+  function syncPlayIcons() {
+    const paused = recVid.paused;
+    const svgMarkup = paused
+      ? `<polygon points="6 4 20 12 6 20 6 4"/>`
+      : `<rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/>`;
+    document.getElementById("yt-center-play-icon").innerHTML = svgMarkup;
+    document.getElementById("yt-mini-play-icon").innerHTML = svgMarkup;
+  }
+
+  function toggleRecordedPlay() {
+    if (watchingLiveMode) return;
+    if (recVid.paused) recVid.play().catch(() => {});
+    else recVid.pause();
+    syncPlayIcons();
+  }
+
+  centerPlayBtn.addEventListener("click", toggleRecordedPlay);
+  miniPlayBtn.addEventListener("click", toggleRecordedPlay);
+  recVid.addEventListener("play", syncPlayIcons);
+  recVid.addEventListener("pause", syncPlayIcons);
+
+  recVid.addEventListener("timeupdate", () => {
+    if (watchingLiveMode || !recVid.duration) return;
+    const pct = (recVid.currentTime / recVid.duration) * 100;
+    timelineFill.style.width = `${pct}%`;
+    timelineThumb.style.left = `${pct}%`;
+    timeDisplay.textContent = `${formatTime(recVid.currentTime)} / ${formatTime(recVid.duration)}`;
+  });
+
+  // Timeline Scrubbing
+  timelineWrap.addEventListener("pointerdown", (e) => {
+    if (watchingLiveMode || !recVid.duration) return;
+    const rect = timelineWrap.getBoundingClientRect();
+    const ratio = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+    recVid.currentTime = ratio * recVid.duration;
+  });
+
+  // Playback Settings Sheet Controls
+  gearBtn.addEventListener("click", () => sheet.classList.toggle("hidden"));
+  closeSheetBtn.addEventListener("click", () => sheet.classList.add("hidden"));
+
+  document.getElementById("yt-speed-select").addEventListener("change", (e) => {
+    baseSpeed = parseFloat(e.target.value);
+    recVid.playbackRate = baseSpeed;
+    showHud(`Speed: ${baseSpeed}x`);
+  });
+
+  document.getElementById("yt-quality-select").addEventListener("change", (e) => {
+    showHud(`Quality: ${e.target.value}`);
+  });
+
+  const loopBtn = document.getElementById("yt-loop-toggle");
+  loopBtn.addEventListener("click", () => {
+    recVid.loop = !recVid.loop;
+    loopBtn.textContent = recVid.loop ? "On" : "Off";
+  });
+
+  // 150% Vocal Audio Boost
+  const boostBtn = document.getElementById("yt-boost-toggle");
+  boostBtn.addEventListener("click", () => {
+    boostOn = !boostOn;
+    boostBtn.textContent = boostOn ? "On" : "Off";
+    try {
+      if (!audioCtx) {
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        audioCtx = new AudioContext();
+        const src = audioCtx.createMediaElementSource(recVid);
+        gainNode = audioCtx.createGain();
+        src.connect(gainNode);
+        gainNode.connect(audioCtx.destination);
+      }
+      gainNode.gain.value = boostOn ? 1.65 : 1.0;
+    } catch (_) {}
+  });
+
+  // Screen Touch Lock
+  document.getElementById("yt-lock-screen-btn").addEventListener("click", () => {
+    sheet.classList.add("hidden");
+    document.getElementById("yt-lock-overlay").classList.remove("hidden");
+  });
+  document.getElementById("yt-unlock-btn").addEventListener("click", () => {
+    document.getElementById("yt-lock-overlay").classList.add("hidden");
+  });
+
+  // Touch Gestures (Double-Tap 10s Seek, Long-Press 2x, Left Brightness, Right Volume)
   function getActiveMedia() {
-    return watchingLiveMode
-      ? document.getElementById("student-board-canvas")
-      : document.getElementById("yt-recorded-video");
+    return watchingLiveMode ? document.getElementById("student-board-canvas") : recVid;
   }
 
   container.addEventListener("pointerdown", (e) => {
-    if (e.target.closest(".yt-controls-bar")) return;
+    if (e.target.closest(".yt-player-chrome") || e.target.closest(".yt-settings-sheet") || e.target.closest(".yt-center-play") || e.target.closest(".yt-lock-overlay")) return;
     if (!gestureEnabled) return;
+
+    const now = Date.now();
+    const rect = container.getBoundingClientRect();
+    const isLeftSide = (e.clientX - rect.left) < (rect.width / 2);
+
+    // Double-Tap 10s Seek (Recorded Videos)
+    if (!watchingLiveMode && now - lastTapTime < 280) {
+      if (isLeftSide) {
+        recVid.currentTime = Math.max(0, recVid.currentTime - 10);
+        showHud("-10s Rewind");
+      } else {
+        recVid.currentTime = Math.min(recVid.duration || 0, recVid.currentTime + 10);
+        showHud("+10s Forward");
+      }
+      lastTapTime = 0;
+      return;
+    }
+    lastTapTime = now;
 
     startX = e.clientX;
     startY = e.clientY;
@@ -1083,10 +1528,7 @@ function attachYouTubeGestureControls() {
     holdTimer = setTimeout(() => {
       if (!isSwiping && gestureEnabled) {
         is2xActive = true;
-        const recVid = document.getElementById("yt-recorded-video");
-        if (!watchingLiveMode && recVid) {
-          try { recVid.playbackRate = 2.0; } catch (_) {}
-        }
+        if (!watchingLiveMode) { try { recVid.playbackRate = 2.0; } catch (_) {} }
         speedPill.classList.remove("hidden");
       }
     }, 350);
@@ -1108,17 +1550,15 @@ function attachYouTubeGestureControls() {
       if (isLeftSide) {
         brightness = Math.min(1.6, Math.max(0.3, brightness + delta));
         if (mediaEl) mediaEl.style.filter = `brightness(${brightness.toFixed(2)})`;
-        showHud(`☀️ Brightness: ${Math.round(brightness * 100)}%`);
+        showHud(`Brightness: ${Math.round(brightness * 100)}%`);
       } else {
         volumeLevel = Math.min(1, Math.max(0, volumeLevel + delta));
-        const audioVid = watchingLiveMode
-          ? document.getElementById("student-face-video")
-          : document.getElementById("yt-recorded-video");
+        const audioVid = watchingLiveMode ? document.getElementById("student-face-video") : recVid;
         if (audioVid) {
           audioVid.volume = volumeLevel;
           audioVid.muted = volumeLevel === 0;
         }
-        showHud(`🔊 Volume: ${Math.round(volumeLevel * 100)}%`);
+        showHud(`Volume: ${Math.round(volumeLevel * 100)}%`);
       }
       startY = e.clientY;
     }
@@ -1129,8 +1569,7 @@ function attachYouTubeGestureControls() {
     clearTimeout(holdTimer);
     if (is2xActive) {
       is2xActive = false;
-      const recVid = document.getElementById("yt-recorded-video");
-      if (recVid) { try { recVid.playbackRate = 1.0; } catch (_) {} }
+      if (!watchingLiveMode) { try { recVid.playbackRate = baseSpeed; } catch (_) {} }
       speedPill.classList.add("hidden");
     }
   }
@@ -1138,15 +1577,25 @@ function attachYouTubeGestureControls() {
   container.addEventListener("pointerup", endTouch);
   container.addEventListener("pointercancel", endTouch);
 
-  qualitySel.addEventListener("change", () => showHud(`Quality: ${qualitySel.value}`));
+  // Auto 16:9 Landscape Rotation on Full Screen
+  fsBtn.addEventListener("click", async () => {
+    const enteringFull = !container.classList.contains("is-fullscreen");
+    container.classList.toggle("is-fullscreen", enteringFull);
 
-  fsBtn.addEventListener("click", () => {
-    const full = container.classList.toggle("is-fullscreen");
-    fsBtn.textContent = full ? "Half Screen" : "Full Screen";
-    if (full && container.requestFullscreen) {
-      container.requestFullscreen().catch(() => {});
-    } else if (!full && document.fullscreenElement) {
-      document.exitFullscreen().catch(() => {});
+    if (enteringFull) {
+      if (container.requestFullscreen) {
+        try { await container.requestFullscreen(); } catch (_) {}
+      }
+      if (screen.orientation && screen.orientation.lock) {
+        try { await screen.orientation.lock("landscape"); } catch (_) {}
+      }
+    } else {
+      if (screen.orientation && screen.orientation.unlock) {
+        try { screen.orientation.unlock(); } catch (_) {}
+      }
+      if (document.fullscreenElement) {
+        try { await document.exitFullscreen(); } catch (_) {}
+      }
     }
   });
 }
@@ -1161,14 +1610,32 @@ function createVideoCardElement(v, allVideos) {
   card.innerHTML = `
     <div class="thumb-box">
       ${thumbHtml}
-      <div class="play-badge-overlay">▶</div>
+      <div class="play-badge-overlay">
+        <div class="play-circle-svg">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+        </div>
+      </div>
     </div>
     <div class="video-meta">
-      <h4>${v.title}</h4>
-      <span>${v.subject} • Published ${v.date}</span>
+      <div class="video-meta-text">
+        <h4>${v.title}</h4>
+        <span>${v.subject} • Published ${v.date}</span>
+      </div>
+      <button type="button" class="btn-delete-vid" title="Delete Lecture" aria-label="Delete Lecture">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+      </button>
     </div>
   `;
-  card.addEventListener("click", () => openRecordedVideoInYouTubeView(v, allVideos));
+
+  card.querySelector(".thumb-box").addEventListener("click", () => openRecordedVideoInYouTubeView(v, allVideos));
+  card.querySelector(".video-meta-text").addEventListener("click", () => openRecordedVideoInYouTubeView(v, allVideos));
+  card.querySelector(".btn-delete-vid").addEventListener("click", (e) => {
+    e.stopPropagation();
+    pendingAction = "DELETE_VIDEO";
+    pendingDeleteId = v.id;
+    openModal("password-modal");
+  });
+
   return card;
 }
 
