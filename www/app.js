@@ -41,7 +41,7 @@ let baseSpeed = 1.0;
 let currentQualityVal = "720p";
 let currentAspectVal = "16:9";
 
-// Smart Board Pro State (Image Import + 30 Shapes + 18 Presets + Photo-Editor Vertex/Corner Resize)
+// Smart Board Pro State
 let penColor = "#0a0a0a";
 let toolMode = "pen";
 let boardBg = "white";
@@ -51,9 +51,8 @@ let currentPageIdx = 0;
 let selectedItemIdx = -1;
 const loadedBoardImageCache = {};
 
-// Live Stream, 24h Recording & Dual WebRTC Streams (Board Stream + Cam Stream)
+// Live Stream, 24h Recording & Single Reliable WebRTC Stream
 let liveStream = null;
-let boardCaptureStream = null;
 let mediaRecorder = null;
 let recordedChunks = [];
 let recStartTime = 0;
@@ -62,7 +61,6 @@ let mainPeer = null;
 let catalogPeer = null;
 let studentDataConnections = [];
 let activeStudentCamCalls = [];
-let activeStudentBoardCalls = [];
 let hostPairCode = null;
 let connectedStudents = [];
 let raisedHands = [];
@@ -77,7 +75,7 @@ let currentPoll = null;
 let db = null;
 function initDB() {
   return new Promise((resolve) => {
-    const req = indexedDB.open("CEO_VideosDB_v7", 1);
+    const req = indexedDB.open("CEO_VideosDB_v8", 1);
     req.onupgradeneeded = (e) => {
       const database = e.target.result;
       if (!database.objectStoreNames.contains("videos")) {
@@ -141,8 +139,23 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   bindAllEvents();
-  setupDraggableElement(document.getElementById("floating-teacher-cam"), document.getElementById("cam-drag-handle"), ["hide-cam-btn", "toggle-cam-power-btn"]);
-  setupDraggableElement(document.getElementById("student-floating-cam"), document.getElementById("student-cam-drag-handle"), ["student-hide-cam-btn"]);
+
+  // Teacher & Student Floating Cams: Draggable + Corner Resizable
+  setupFloatingCamBox(
+    document.getElementById("floating-teacher-cam"),
+    document.getElementById("cam-drag-handle"),
+    document.getElementById("teacher-cam-resize-handle"),
+    ["hide-cam-btn", "toggle-cam-power-btn"],
+    true
+  );
+  setupFloatingCamBox(
+    document.getElementById("student-floating-cam"),
+    document.getElementById("student-cam-drag-handle"),
+    document.getElementById("student-cam-resize-handle"),
+    ["student-hide-cam-btn"],
+    false
+  );
+
   setupSmartBoard();
   setupCustomYouTubePlayer();
   renderVideos("All");
@@ -404,14 +417,27 @@ function bindAllEvents() {
     discoverAllLiveRoomsAndCatalog();
   });
 
-  // Teacher Student View Mode Switcher (Board + Cam / Only Board / Only Cam)
-  document.querySelectorAll(".vm-btn").forEach(btn => {
+  // Teacher View Mode Switcher (Board + Cam / Only Board / Only Cam)
+  document.querySelectorAll(".vm-btn[data-vmode]").forEach(btn => {
     btn.addEventListener("click", () => {
-      document.querySelectorAll(".vm-btn").forEach(b => b.classList.remove("active"));
+      document.querySelectorAll(".vm-btn[data-vmode]").forEach(b => b.classList.remove("active"));
       btn.classList.add("active");
       studentViewMode = btn.getAttribute("data-vmode");
       broadcastToStudents({ type: "VIEW_MODE", mode: studentViewMode });
     });
+  });
+
+  // Snap Teacher Cam neatly to Side Corner & sync to students
+  document.getElementById("btn-snap-cam-corner").addEventListener("click", () => {
+    const tCam = document.getElementById("floating-teacher-cam");
+    tCam.classList.remove("hidden");
+    document.getElementById("show-cam-btn").classList.add("hidden");
+    tCam.style.left = "auto";
+    tCam.style.right = "14px";
+    tCam.style.top = "64px";
+    tCam.style.width = "112px";
+    tCam.style.height = "110px";
+    syncTeacherCamLayoutToStudents();
   });
 
   // Teacher Floating Cam On/Off & Hide/Show
@@ -473,7 +499,6 @@ function bindAllEvents() {
     setBoardTool("select", "Tool: Adjust ▾");
   });
 
-  // Image Import onto Smart Board
   document.getElementById("btn-import-board-img").addEventListener("click", () => {
     document.getElementById("board-image-input").click();
   });
@@ -1060,7 +1085,7 @@ window.joinSpecificLiveRoom = function(roomId) {
 };
 
 // =========================================================================
-// TEACHER LIVE BROADCAST (STREAMS BOTH SMART BOARD VIDEO + TEACHER CAM)
+// TEACHER LIVE BROADCAST (SINGLE RELIABLE STREAM + REAL-TIME BOARD SYNC)
 // =========================================================================
 function startUptimeCounter() {
   clearInterval(uptimeTimer);
@@ -1081,7 +1106,6 @@ async function startTeacherLiveBroadcast(liveTitle, thumbUrl) {
   connectedStudents = [];
   raisedHands = [];
   activeStudentCamCalls = [];
-  activeStudentBoardCalls = [];
   studentDataConnections = [];
   boardPages = [[]];
   redoPages = [[]];
@@ -1096,16 +1120,6 @@ async function startTeacherLiveBroadcast(liveTitle, thumbUrl) {
   enterDistractionFreeView("teacher-live-view");
   document.getElementById("teacher-live-heading").textContent = liveTitle;
   startUptimeCounter();
-
-  // Capture Smart Board Canvas as a real-time 30fps Video Stream for Students!
-  const boardCanvas = document.getElementById("whiteboard");
-  if (boardCanvas && boardCanvas.captureStream) {
-    try {
-      boardCaptureStream = boardCanvas.captureStream(30);
-    } catch (_) {
-      boardCaptureStream = null;
-    }
-  }
 
   if (navigator.mediaDevices) {
     try {
@@ -1141,7 +1155,7 @@ async function startTeacherLiveBroadcast(liveTitle, thumbUrl) {
       if (isTeacher && studentDataConnections.length > 0) {
         syncBoardStateToStudents();
       }
-    }, 1500);
+    }, 1000);
 
     mainPeer.on("connection", (conn) => {
       studentDataConnections.push(conn);
@@ -1157,16 +1171,12 @@ async function startTeacherLiveBroadcast(liveTitle, thumbUrl) {
           conn.send({ type: "LIVE_STATUS", live: true, title: currentLiveTitle, teacher: currentUser.name, thumb: currentLiveThumb });
           conn.send({ type: "VIEW_MODE", mode: studentViewMode });
           conn.send({ type: "FULL_BOARD_SYNC", bg: boardBg, items: getCleanBoardItems() });
+          syncTeacherCamLayoutToStudents();
 
-          // Call 1: Send Teacher Camera + Audio
+          // Single clean WebRTC call for Teacher Camera + Audio
           if (liveStream) {
-            const camCall = mainPeer.call(data.peerId, liveStream, { metadata: { streamKind: "cam" } });
+            const camCall = mainPeer.call(data.peerId, liveStream);
             if (camCall) activeStudentCamCalls.push(camCall);
-          }
-          // Call 2: Send Live Smart Board Video Stream
-          if (boardCaptureStream) {
-            const boardCall = mainPeer.call(data.peerId, boardCaptureStream, { metadata: { streamKind: "board" } });
-            if (boardCall) activeStudentBoardCalls.push(boardCall);
           }
         } else if (data.type === "CHAT") {
           appendChatMessage(data.sender, data.text, false);
@@ -1205,41 +1215,72 @@ function syncBoardStateToStudents() {
   });
 }
 
+function syncTeacherCamLayoutToStudents() {
+  if (!isTeacher) return;
+  const tCam = document.getElementById("floating-teacher-cam");
+  if (!tCam) return;
+  broadcastToStudents({
+    type: "CAM_LAYOUT",
+    left: tCam.style.left || "",
+    right: tCam.style.right || "14px",
+    top: tCam.style.top || "64px",
+    width: tCam.style.width || "112px",
+    height: tCam.style.height || "110px"
+  });
+}
+
 // =========================================================================
-// STUDENT LIVE WATCH VIEW (SMART BOARD MAIN SCREEN + TECHNO GAMERZ CAM)
+// STUDENT LIVE WATCH VIEW (GUARANTEED SMART BOARD + SIDE FLOATING CAM + ONLY CAM)
 // =========================================================================
 function applyStudentViewMode(mode) {
   studentViewMode = mode;
   const liveStage = document.getElementById("yt-live-stage");
+  const camOnlyStage = document.getElementById("yt-cam-only-stage");
   const fullCamVid = document.getElementById("yt-teacher-full-video");
+  const waitMsg = document.getElementById("yt-cam-waiting-msg");
   const floatingCam = document.getElementById("student-floating-cam");
   const showCamPill = document.getElementById("student-show-cam-pill");
+  const faceVid = document.getElementById("student-face-video");
 
   if (mode === "board") {
     liveStage.classList.remove("hidden");
-    fullCamVid.classList.add("hidden");
-    floatingCam.classList.add("hidden");
-    showCamPill.classList.add("hidden");
-  } else if (mode === "cam") {
-    liveStage.classList.add("hidden");
-    fullCamVid.classList.remove("hidden");
+    camOnlyStage.classList.add("hidden");
     floatingCam.classList.add("hidden");
     showCamPill.classList.add("hidden");
     if (window.activeTeacherStream) {
-      fullCamVid.srcObject = window.activeTeacherStream;
-      fullCamVid.muted = false;
-      fullCamVid.play().catch(() => {});
-    }
-  } else {
-    // Techno Gamerz layout: Smart Board fills main screen + small floating Teacher Cam on side
-    liveStage.classList.remove("hidden");
-    fullCamVid.classList.add("hidden");
-    floatingCam.classList.remove("hidden");
-    showCamPill.classList.add("hidden");
-    if (window.activeTeacherStream) {
-      const faceVid = document.getElementById("student-face-video");
       faceVid.srcObject = window.activeTeacherStream;
       faceVid.muted = false;
+      faceVid.play().catch(() => {});
+    }
+  } else if (mode === "cam") {
+    // Only Teacher Camera full screen (No black screen!)
+    liveStage.classList.add("hidden");
+    camOnlyStage.classList.remove("hidden");
+    floatingCam.classList.add("hidden");
+    showCamPill.classList.add("hidden");
+
+    const streamToUse = window.activeTeacherStream || faceVid.srcObject;
+    if (streamToUse) {
+      waitMsg.classList.add("hidden");
+      fullCamVid.srcObject = streamToUse;
+      fullCamVid.muted = false;
+      fullCamVid.volume = 1.0;
+      fullCamVid.play().catch(() => {});
+    } else {
+      waitMsg.classList.remove("hidden");
+    }
+  } else {
+    // Techno Gamerz layout: Smart Board fills main screen + Side Floating Teacher Cam
+    liveStage.classList.remove("hidden");
+    camOnlyStage.classList.add("hidden");
+    floatingCam.classList.remove("hidden");
+    showCamPill.classList.add("hidden");
+
+    const streamToUse = window.activeTeacherStream || fullCamVid.srcObject;
+    if (streamToUse) {
+      faceVid.srcObject = streamToUse;
+      faceVid.muted = false;
+      faceVid.volume = 1.0;
       faceVid.play().catch(() => {});
     }
   }
@@ -1248,10 +1289,11 @@ function applyStudentViewMode(mode) {
 function joinLiveAsStudent(targetRoomId) {
   isTeacher = false;
   watchingLiveMode = true;
+  studentViewMode = "both";
   enterDistractionFreeView("yt-watch-view");
 
   document.getElementById("yt-live-stage").classList.remove("hidden");
-  document.getElementById("yt-teacher-full-video").classList.add("hidden");
+  document.getElementById("yt-cam-only-stage").classList.add("hidden");
   document.getElementById("yt-recorded-video").classList.add("hidden");
   document.getElementById("yt-center-play-btn").classList.add("hidden");
   document.getElementById("yt-mini-play-btn").classList.add("hidden");
@@ -1267,18 +1309,14 @@ function joinLiveAsStudent(targetRoomId) {
   document.getElementById("yt-timeline-fill").style.width = "100%";
   document.getElementById("yt-timeline-thumb").style.left = "100%";
 
-  // Show compact Techno Gamerz floating facecam
+  // Side floating camera visible immediately
   document.getElementById("student-floating-cam").classList.remove("hidden");
   document.getElementById("student-show-cam-pill").classList.add("hidden");
 
   document.getElementById("yt-watch-title").textContent = currentLiveTitle;
   document.getElementById("yt-watch-meta").textContent = "Creative Education Online • Live Stream";
 
-  // Show Canvas Smart Board immediately until video stream connects
-  const sVid = document.getElementById("student-board-video");
   const sCanvas = document.getElementById("student-board-canvas");
-  sVid.classList.add("hidden");
-  sCanvas.classList.remove("hidden");
   renderBoardItemsOnCanvas(sCanvas, "white", [], -1);
 
   if (typeof Peer === "undefined") {
@@ -1298,6 +1336,16 @@ function joinLiveAsStudent(targetRoomId) {
       if (data.type === "CHAT") appendChatMessage(data.sender, data.text, false);
       if (data.type === "CHAT_LOCK") chatLocked = data.locked;
       if (data.type === "VIEW_MODE") applyStudentViewMode(data.mode);
+      if (data.type === "CAM_LAYOUT") {
+        const sCam = document.getElementById("student-floating-cam");
+        if (sCam) {
+          sCam.style.left = data.left;
+          sCam.style.right = data.right;
+          sCam.style.top = data.top;
+          sCam.style.width = data.width;
+          sCam.style.height = data.height;
+        }
+      }
       if (data.type === "FULL_BOARD_SYNC") {
         renderBoardItemsOnCanvas(sCanvas, data.bg, data.items, -1);
       }
@@ -1321,28 +1369,22 @@ function joinLiveAsStudent(targetRoomId) {
 
   mainPeer.on("call", (call) => {
     call.answer();
-    const kind = call.metadata && call.metadata.streamKind;
     call.on("stream", (incomingStream) => {
-      if (kind === "board") {
-        // Live Smart Board Video Feed
-        sVid.srcObject = incomingStream;
-        sVid.muted = true;
-        sVid.classList.remove("hidden");
-        sCanvas.classList.add("hidden");
-        sVid.play().catch(() => {});
-      } else {
-        // Teacher Face Camera + Clear Voice
-        window.activeTeacherStream = incomingStream;
-        const faceVid = document.getElementById("student-face-video");
-        faceVid.srcObject = incomingStream;
-        faceVid.muted = false;
-        faceVid.volume = 1.0;
-        faceVid.play().catch(() => {});
+      window.activeTeacherStream = incomingStream;
+      document.getElementById("yt-cam-waiting-msg").classList.add("hidden");
 
-        const fullVid = document.getElementById("yt-teacher-full-video");
-        fullVid.srcObject = incomingStream;
-        fullVid.muted = studentViewMode !== "cam";
-        if (studentViewMode === "cam") fullVid.play().catch(() => {});
+      const faceVid = document.getElementById("student-face-video");
+      faceVid.srcObject = incomingStream;
+      faceVid.muted = false;
+      faceVid.volume = 1.0;
+      faceVid.play().catch(() => {});
+
+      const fullVid = document.getElementById("yt-teacher-full-video");
+      fullVid.srcObject = incomingStream;
+      fullVid.muted = false;
+      fullVid.volume = 1.0;
+      if (studentViewMode === "cam") {
+        fullVid.play().catch(() => {});
       }
     });
   });
@@ -1383,7 +1425,7 @@ async function openRecordedVideoInYouTubeView(videoObj, allVideos) {
   enterDistractionFreeView("yt-watch-view");
 
   document.getElementById("yt-live-stage").classList.add("hidden");
-  document.getElementById("yt-teacher-full-video").classList.add("hidden");
+  document.getElementById("yt-cam-only-stage").classList.add("hidden");
   document.getElementById("yt-live-badge").classList.add("hidden");
   document.getElementById("yt-cam-pill-btn").classList.add("hidden");
   document.getElementById("yt-hand-pill-btn").classList.add("hidden");
@@ -1453,7 +1495,6 @@ async function handleStudentCamPermission(turnOn, targetRoomId) {
   }
 }
 
-// 24-Hour Continuous Recording Engine (Chunked Timeslice)
 function startAutoRecording(stream) {
   try {
     recordedChunks = [];
@@ -1502,10 +1543,6 @@ function finalizeEndStreamForTeacher() {
     liveStream.getTracks().forEach(t => t.stop());
     liveStream = null;
   }
-  if (boardCaptureStream) {
-    boardCaptureStream.getTracks().forEach(t => t.stop());
-    boardCaptureStream = null;
-  }
   if (activeRoomId) {
     delete discoveredLives[activeRoomId];
     activeRoomId = null;
@@ -1518,7 +1555,6 @@ function finalizeEndStreamForTeacher() {
   connectedStudents = [];
   raisedHands = [];
   activeStudentCamCalls = [];
-  activeStudentBoardCalls = [];
   renderStudentCamsList();
   isTeacher = false;
   exitDistractionFreeView();
@@ -1640,31 +1676,64 @@ window.toggleSingleStudentCam = function(idx) {
   appendChatMessage("System", `${st.name}'s camera set to ${st.camOn ? "ON" : "OFF"}.`, true);
 };
 
-// Draggable Floating Camera Helper
-function setupDraggableElement(box, handle, ignoreIds) {
-  if (!box || !handle) return;
+// Draggable & Resizable Floating Camera Box
+function setupFloatingCamBox(box, dragHandle, resizeHandle, ignoreIds, isTeacherBox) {
+  if (!box || !dragHandle) return;
   let offsetX = 0, offsetY = 0, dragging = false;
+  let resizing = false, startW = 0, startH = 0, startX = 0, startY = 0;
 
-  handle.addEventListener("pointerdown", (e) => {
+  dragHandle.addEventListener("pointerdown", (e) => {
     if (ignoreIds && ignoreIds.includes(e.target.id)) return;
     dragging = true;
     offsetX = e.clientX - box.offsetLeft;
     offsetY = e.clientY - box.offsetTop;
-    handle.setPointerCapture(e.pointerId);
+    dragHandle.setPointerCapture(e.pointerId);
   });
 
-  handle.addEventListener("pointermove", (e) => {
+  dragHandle.addEventListener("pointermove", (e) => {
     if (!dragging) return;
     box.style.left = (e.clientX - offsetX) + "px";
     box.style.top = (e.clientY - offsetY) + "px";
     box.style.right = "auto";
   });
 
-  handle.addEventListener("pointerup", () => { dragging = false; });
+  dragHandle.addEventListener("pointerup", () => {
+    if (dragging) {
+      dragging = false;
+      if (isTeacherBox) syncTeacherCamLayoutToStudents();
+    }
+  });
+
+  if (resizeHandle) {
+    resizeHandle.addEventListener("pointerdown", (e) => {
+      e.stopPropagation();
+      resizing = true;
+      startW = box.offsetWidth;
+      startH = box.offsetHeight;
+      startX = e.clientX;
+      startY = e.clientY;
+      resizeHandle.setPointerCapture(e.pointerId);
+    });
+
+    resizeHandle.addEventListener("pointermove", (e) => {
+      if (!resizing) return;
+      const newW = Math.min(280, Math.max(86, startW + (e.clientX - startX)));
+      const newH = Math.min(280, Math.max(86, startH + (e.clientY - startY)));
+      box.style.width = newW + "px";
+      box.style.height = newH + "px";
+    });
+
+    resizeHandle.addEventListener("pointerup", () => {
+      if (resizing) {
+        resizing = false;
+        if (isTeacherBox) syncTeacherCamLayoutToStudents();
+      }
+    });
+  }
 }
 
 // =========================================================================
-// PRO SMART BOARD ENGINE (IMAGE IMPORT + 30 SHAPES + 18 PRESETS + VERTEX/CORNER RESIZE)
+// SMART BOARD ENGINE
 // =========================================================================
 function updatePageIndicator() {
   document.getElementById("page-indicator").textContent = `${currentPageIdx + 1}/${boardPages.length}`;
@@ -1736,7 +1805,6 @@ function setupSmartBoard() {
       return;
     }
 
-    // 1. Check if tapping any resize handle on currently selected shape/preset/image
     if (selectedItemIdx >= 0 && items[selectedItemIdx]) {
       const selItem = items[selectedItemIdx];
       const handles = getHandlesForItem(selItem);
@@ -1758,7 +1826,6 @@ function setupSmartBoard() {
       }
     }
 
-    // 2. If in "select" mode, hit-test items from topmost to bottom
     if (toolMode === "select") {
       let foundIdx = -1;
       for (let i = items.length - 1; i >= 0; i--) {
@@ -1781,7 +1848,6 @@ function setupSmartBoard() {
       return;
     }
 
-    // 3. Draw a new stroke or new shape
     selectedItemIdx = -1;
     updateDeleteBtnVisibility();
     drawing = true;
@@ -1880,7 +1946,6 @@ function setupSmartBoard() {
   canvas.addEventListener("pointerleave", finishDraw);
 }
 
-// 18 Resizable Presets
 function insertBoardPreset(presetType) {
   const c = boardBg === "black" ? "#ffffff" : "#0a0a0a";
   const items = boardPages[currentPageIdx];
@@ -2354,7 +2419,6 @@ function renderBoardItemsOnCanvas(canvas, bgType, items, activeSelectIdx) {
       });
     }
 
-    // Draw Photo-Editor Handles (8 Box Handles OR 2 Endpoint Handles for Lines/Arrows)
     if (idx === activeSelectIdx && (item.kind === "shape" || item.kind === "group" || item.kind === "image")) {
       ctx.save();
       if (!LINE_LIKE_SHAPES.includes(item.shape)) {
@@ -2507,7 +2571,7 @@ function formatTime(sec) {
 }
 
 // =========================================================================
-// CUSTOM YOUTUBE PLAYER (16:9 / 9:16 / AUTO ANGLE + SMOOTH TIMELINE)
+// CUSTOM YOUTUBE PLAYER
 // =========================================================================
 function setupCustomYouTubePlayer() {
   const container = document.getElementById("yt-player-container");
@@ -2624,7 +2688,6 @@ function setupCustomYouTubePlayer() {
   });
   closeSheetBtn.addEventListener("click", () => sheet.classList.add("hidden"));
 
-  // Aspect Ratio Switcher (16:9 Wide / 9:16 Vertical / Auto Fit)
   document.getElementById("yt-aspect-btn").addEventListener("click", () => {
     sheet.classList.add("hidden");
     openCustomPicker(
@@ -2726,9 +2789,9 @@ function setupCustomYouTubePlayer() {
 
   function getActiveMedia() {
     if (!watchingLiveMode) return recVid;
-    if (studentViewMode === "cam") return document.getElementById("yt-teacher-full-video");
-    const sVid = document.getElementById("student-board-video");
-    return !sVid.classList.contains("hidden") ? sVid : document.getElementById("student-board-canvas");
+    return studentViewMode === "cam"
+      ? document.getElementById("yt-teacher-full-video")
+      : document.getElementById("student-board-canvas");
   }
 
   container.addEventListener("pointerdown", (e) => {

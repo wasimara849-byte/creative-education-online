@@ -39,17 +39,14 @@
       <form id="student-info-form" class="hidden">
         <h3>Complete Your Profile</h3>
         <p class="hint">Required so your name is visible to the teacher.</p>
-
         <div class="field">
           <label for="student-name">Full Name *</label>
           <input type="text" id="student-name" placeholder="Enter your full name" required />
         </div>
-
         <div class="field">
           <label for="student-roll">Roll Number *</label>
           <input type="text" id="student-roll" placeholder="e.g. CEO-101" required />
         </div>
-
         <button type="submit" class="btn-primary full-width">Continue to Classroom</button>
       </form>
     </div>
@@ -118,22 +115,23 @@
           <button type="button" id="end-stream-btn" class="btn-end-course">End Stream</button>
         </div>
 
-        <!-- STUDENT SCREEN VIEW MODE SWITCHER (BOARD + CAM / ONLY BOARD / ONLY CAM) -->
+        <!-- VIEW MODE & CAM PRESET BAR -->
         <div class="view-mode-bar">
-          <span class="vm-label">Broadcast Layout:</span>
+          <span class="vm-label">View:</span>
           <button type="button" class="vm-btn active" data-vmode="both">Board + Cam</button>
           <button type="button" class="vm-btn" data-vmode="board">Only Board</button>
           <button type="button" class="vm-btn" data-vmode="cam">Only Cam</button>
+          <button type="button" id="btn-snap-cam-corner" class="vm-btn" title="Move Cam to Side Corner">Side Cam</button>
         </div>
 
         <div class="live-workspace">
-          <!-- PRO SMART BOARD (IMAGE IMPORT + 30 SHAPES + 18 PRESETS + PHOTO-EDITOR RESIZE) -->
+          <!-- SMART BOARD -->
           <div class="board-section">
             <div class="board-wrap">
               <canvas id="whiteboard" width="1280" height="720"></canvas>
               <input type="file" id="board-image-input" accept="image/*" class="hidden" />
 
-              <!-- Toolbar Row 1: Colors, Edit/Resize & History -->
+              <!-- Toolbar Row 1 -->
               <div class="board-tools">
                 <div class="pen-colors">
                   <button type="button" class="swatch active" data-color="#0a0a0a" style="background:#0a0a0a;" title="Black"></button>
@@ -146,8 +144,8 @@
                 </div>
 
                 <div class="board-mini-actions">
-                  <button type="button" id="btn-select-resize" class="btn-ghost-sm" title="Photo-Editor Corner & Vertex Adjust">Adjust / Resize</button>
-                  <button type="button" id="btn-import-board-img" class="btn-ghost-sm" title="Import Image onto Smart Board">+ Image</button>
+                  <button type="button" id="btn-select-resize" class="btn-ghost-sm">Adjust / Resize</button>
+                  <button type="button" id="btn-import-board-img" class="btn-ghost-sm">+ Image</button>
                   <button type="button" id="btn-undo-board" class="btn-ghost-sm" title="Undo">
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
                   </button>
@@ -160,7 +158,7 @@
                 </div>
               </div>
 
-              <!-- Toolbar Row 2: Tools, All Shapes (30), Board Color & Presets (18) -->
+              <!-- Toolbar Row 2 -->
               <div class="board-tools-secondary">
                 <button type="button" id="btn-pick-tool" class="btn-ghost-sm">Tool: Pen ▾</button>
                 <button type="button" id="btn-pick-shapes" class="btn-ghost-sm">All Shapes (30) ▾</button>
@@ -230,7 +228,7 @@
         </div>
       </div>
 
-      <!-- Teacher Floating Draggable & On/Off Camera -->
+      <!-- TEACHER ADJUSTABLE FLOATING CAMERA (DRAG TO MOVE + DRAG CORNER TO RESIZE) -->
       <div id="floating-teacher-cam" class="floating-cam">
         <div class="cam-bar" id="cam-drag-handle">
           <span id="cam-source-label">Teacher</span>
@@ -240,24 +238,27 @@
           </div>
         </div>
         <video id="teacher-video" autoplay playsinline muted></video>
+        <div id="teacher-cam-resize-handle" class="cam-resize-grip" title="Drag to resize camera">↘</div>
       </div>
       <button type="button" id="show-cam-btn" class="show-cam-pill hidden">Show Teacher Cam</button>
     </main>
 
-    <!-- YOUTUBE-STYLE WATCH VIEW (WORKS IN 16:9, 9:16 & ANY ANGLE) -->
+    <!-- YOUTUBE-STYLE WATCH VIEW (SMART BOARD + SIDE FLOATING CAM + ALL MODES) -->
     <main id="yt-watch-view" class="view live-clean-view">
       <div class="yt-watch-shell">
 
-        <!-- Custom Stylish YouTube Player Container -->
+        <!-- Player Stage -->
         <div id="yt-player-container" class="yt-player-wrap gesture-player">
-          <!-- Mode A: Live Smart Board Video Stream + Canvas Fallback -->
+          <!-- Mode A: Live Smart Board Stage -->
           <div id="yt-live-stage" class="yt-live-stage hidden">
-            <video id="student-board-video" autoplay playsinline muted class="yt-board-stage"></video>
-            <canvas id="student-board-canvas" width="1280" height="720" class="yt-board-stage hidden"></canvas>
+            <canvas id="student-board-canvas" width="1280" height="720" class="yt-board-stage"></canvas>
           </div>
 
-          <!-- Mode B: Full-Stage Teacher Camera ("Only Cam" mode) -->
-          <video id="yt-teacher-full-video" autoplay playsinline class="yt-rec-stage hidden"></video>
+          <!-- Mode B: Full-Screen Teacher Camera ("Only Cam" mode) -->
+          <div id="yt-cam-only-stage" class="yt-live-stage hidden">
+            <video id="yt-teacher-full-video" autoplay playsinline class="yt-rec-stage"></video>
+            <div id="yt-cam-waiting-msg" class="cam-waiting-overlay">Connecting Teacher Camera...</div>
+          </div>
 
           <!-- Mode C: Recorded Video Stage -->
           <video id="yt-recorded-video" playsinline preload="metadata" class="yt-rec-stage hidden"></video>
@@ -275,7 +276,7 @@
             </button>
           </div>
 
-          <!-- Gesture & Seek HUD -->
+          <!-- Gesture HUD -->
           <div id="yt-gesture-hud" class="gesture-hud hidden"></div>
           <div id="yt-speed-pill" class="speed-pill hidden">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
@@ -345,13 +346,14 @@
           </div>
         </div>
 
-        <!-- TECHNO GAMERZ STYLE FLOATING TEACHER CAM (DRAGGABLE & HIDEABLE ANYWHERE ON SCREEN) -->
+        <!-- TECHNO GAMERZ STYLE SIDE FLOATING TEACHER CAM (DRAGGABLE, RESIZABLE & HIDEABLE) -->
         <div id="student-floating-cam" class="floating-cam student-mini-pip hidden">
           <div class="cam-bar" id="student-cam-drag-handle">
             <span>Teacher</span>
             <button type="button" id="student-hide-cam-btn" class="cam-btn">Hide</button>
           </div>
           <video id="student-face-video" autoplay playsinline></video>
+          <div id="student-cam-resize-handle" class="cam-resize-grip" title="Drag to resize">↘</div>
         </div>
         <button type="button" id="student-show-cam-pill" class="show-cam-pill hidden">Show Teacher Cam</button>
 
@@ -566,7 +568,7 @@
     </div>
   </div>
 
-  <!-- MODAL: UPLOAD VIDEO (SUPPORTS UP TO 24-HOUR LECTURES) -->
+  <!-- MODAL: UPLOAD VIDEO -->
   <div id="upload-modal" class="modal hidden">
     <div class="modal-card">
       <h3>Upload Video Lecture</h3>
