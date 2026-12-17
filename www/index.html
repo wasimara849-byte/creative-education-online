@@ -377,5 +377,55 @@
   </nav>
 
   <script src="app.js"></script>
+
+<div id="techno-live-studio" class="card-box">
+  <div class="row-wrap">
+    <select id="board-bg-pick">
+      <option value="bg-black">Black</option>
+      <option value="bg-darkblue">Dark Blue</option>
+      <option value="bg-blue">Blue</option>
+      <option value="bg-red">Red</option>
+      <option value="bg-white">White</option>
+    </select>
+    <button type="button" id="pen-mode-btn" class="btn-primary">PEN</button>
+    <button type="button" id="eraser-mode-btn" class="btn-ghost-sm">ERASER</button>
+    <button type="button" id="pip-toggle-btn" class="btn-ghost-sm">FACECAM</button>
+    <button type="button" id="pip-size-btn" class="btn-ghost-sm">SIZE</button>
+    <button type="button" id="hand-raise-btn" class="btn-ghost-sm">HAND RAISE</button>
+  </div>
+  <div class="row-wrap" id="seven-colors">
+    <button type="button" class="col-dot" data-c="#ffffff" style="background:#ffffff"></button>
+    <button type="button" class="col-dot" data-c="#38bdf8" style="background:#38bdf8"></button>
+    <button type="button" class="col-dot" data-c="#22c55e" style="background:#22c55e"></button>
+    <button type="button" class="col-dot" data-c="#facc15" style="background:#facc15"></button>
+    <button type="button" class="col-dot" data-c="#fb923c" style="background:#fb923c"></button>
+    <button type="button" class="col-dot" data-c="#f43f5e" style="background:#f43f5e"></button>
+    <button type="button" class="col-dot" data-c="#c084fc" style="background:#c084fc"></button>
+  </div>
+  <div class="studio-box">
+    <div id="board-layer" class="board-bg bg-black"><canvas id="smart-board-canvas" width="960" height="540"></canvas></div>
+    <div id="pip-box" class="pip-cam"><video id="local-live-video" autoplay playsinline muted></video></div>
+  </div>
+  <div class="row-wrap">
+    <select id="shape-pick"><option value="free">Free</option><option value="line">Line</option><option value="rect">Rect</option><option value="circle">Circle</option></select>
+    <select id="preset-pick"><option value="P1">Preset 1</option><option value="P2">Preset 2</option><option value="P3">Preset 3</option></select>
+    <button type="button" id="clear-board-btn" class="btn-ghost-sm">CLEAR</button>
+    <button type="button" id="poll-toggle-btn" class="btn-ghost-sm">POLL</button>
+  </div>
+  <div class="row-wrap">
+    <input type="text" id="cam2-url" placeholder="2nd Phone Cam URL" />
+    <button type="button" id="cam2-btn" class="btn-ghost-sm">2ND CAM</button>
+  </div>
+  <video id="cam2-video" autoplay playsinline controls class="hidden"></video>
+  <div class="row-wrap">
+    <button type="button" id="all-chat-lock-btn" class="btn-ghost-sm">ALL CHAT LOCK</button>
+    <button type="button" id="all-mic-off-btn" class="btn-ghost-sm">ALL MIC OFF</button>
+    <button type="button" id="all-cam-off-btn" class="btn-ghost-sm">ALL CAM OFF</button>
+  </div>
+  <div id="student-moderation-list"></div>
+  <div id="live-chat-box" class="card-box"></div>
+  <div id="student-cams-box" class="card-box"></div>
+</div>
+
 </body>
 </html>

@@ -340,3 +340,105 @@ document.addEventListener("DOMContentLoaded", async () => {
     window.Capacitor.Plugins.App.addListener("backButton", () => { if (!handleBackRequest()) window.Capacitor.Plugins.App.exitApp(); });
   }
 });
+
+(function () {
+  let pen = "#ffffff", erase = false, rec = null, chunks = [], szIdx = 0;
+  const sizes = ["124px", "168px", "92px"];
+  const bg = document.getElementById("board-layer");
+  const cv = document.getElementById("smart-board-canvas");
+  const ctx = cv && cv.getContext ? cv.getContext("2d") : null;
+  const pip = document.getElementById("pip-box");
+  const lv = document.getElementById("local-live-video");
+
+  window.initLiveCamSmooth = async function () {
+    if (!lv) return;
+    const tries = [
+      { video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 60 } }, audio: { echoCancellation: true, noiseSuppression: true } },
+      { video: true, audio: true }
+    ];
+    for (const c of tries) {
+      try {
+        const s = await navigator.mediaDevices.getUserMedia(c);
+        lv.srcObject = s;
+        chunks = [];
+        if (typeof MediaRecorder !== "undefined") {
+          rec = new MediaRecorder(s);
+          rec.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+          rec.start(2000);
+        }
+        break;
+      } catch (_) {}
+    }
+  };
+
+  const bgPick = document.getElementById("board-bg-pick");
+  if (bgPick && bg) bgPick.onchange = (e) => { bg.className = "board-bg " + e.target.value; };
+
+  document.querySelectorAll(".col-dot").forEach((b) => {
+    b.onclick = () => { erase = false; pen = b.dataset.c || "#ffffff"; };
+  });
+
+  const penBtn = document.getElementById("pen-mode-btn");
+  const erBtn = document.getElementById("eraser-mode-btn");
+  if (penBtn) penBtn.onclick = () => { erase = false; };
+  if (erBtn) erBtn.onclick = () => { erase = true; };
+
+  const pipTog = document.getElementById("pip-toggle-btn");
+  const pipSz = document.getElementById("pip-size-btn");
+  if (pipTog && pip) pipTog.onclick = () => pip.classList.toggle("hidden");
+  if (pipSz && pip) pipSz.onclick = () => { szIdx = (szIdx + 1) % sizes.length; pip.style.width = sizes[szIdx]; };
+
+  if (cv && ctx) {
+    let down = false;
+    const pt = (e) => {
+      const r = cv.getBoundingClientRect();
+      const t = e.touches && e.touches[0] ? e.touches[0] : e;
+      return { x: ((t.clientX - r.left) / r.width) * cv.width, y: ((t.clientY - r.top) / r.height) * cv.height };
+    };
+    cv.onpointerdown = (e) => { down = true; const p = pt(e); ctx.beginPath(); ctx.moveTo(p.x, p.y); };
+    cv.onpointermove = (e) => {
+      if (!down) return;
+      const p = pt(e);
+      ctx.lineCap = "round";
+      ctx.lineWidth = erase ? 24 : 3;
+      ctx.strokeStyle = erase ? (bg ? (getComputedStyle(bg).backgroundColor || "#000") : "#000") : pen;
+      ctx.lineTo(p.x, p.y);
+      ctx.stroke();
+    };
+    window.addEventListener("pointerup", () => { down = false; });
+  }
+
+  const clrBtn = document.getElementById("clear-board-btn");
+  if (clrBtn && ctx && cv) clrBtn.onclick = () => ctx.clearRect(0, 0, cv.width, cv.height);
+
+  const cam2Btn = document.getElementById("cam2-btn");
+  if (cam2Btn) {
+    cam2Btn.onclick = () => {
+      const u = (document.getElementById("cam2-url") || {}).value || "";
+      const v2 = document.getElementById("cam2-video");
+      if (u.trim() && v2) { v2.src = u.trim(); v2.classList.remove("hidden"); v2.play().catch(() => {}); }
+    };
+  }
+
+  const hrBtn = document.getElementById("hand-raise-btn");
+  if (hrBtn) hrBtn.onclick = () => hrBtn.classList.toggle("btn-primary");
+
+  const endBtn = document.getElementById("end-live-btn");
+  if (endBtn) {
+    endBtn.addEventListener("click", () => {
+      try {
+        if (rec && rec.state !== "inactive") {
+          rec.stop();
+          rec.onstop = async () => {
+            const blob = new Blob(chunks, { type: "video/webm" });
+            if (typeof saveVideoToDB === "function") {
+              await saveVideoToDB({ title: "Live Replay " + new Date().toLocaleTimeString(), subject: "Live Replay", blob, thumb: "logo.svg", duration: 0, date: new Date().toLocaleDateString() });
+            }
+            if (typeof renderVideos === "function") renderVideos(window.currentFilter || "All");
+          };
+        }
+        if (lv && lv.srcObject) { lv.srcObject.getTracks().forEach((t) => t.stop()); lv.srcObject = null; }
+      } catch (_) {}
+    }, true);
+  }
+})();
