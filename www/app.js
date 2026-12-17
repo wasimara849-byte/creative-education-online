@@ -1,4 +1,49 @@
 
+// Native Android Hardware Back Button Handler (Stops accidental app exit)
+function initBackButtonHandler() {
+  const handleBack = () => {
+    const ytContainer = document.getElementById("yt-player-container");
+    const watchView = document.getElementById("yt-watch-view");
+    const liveView = document.getElementById("teacher-live-view");
+    const settingsView = document.getElementById("settings-view");
+    const profileView = document.getElementById("profile-view");
+
+    if (ytContainer && ytContainer.classList.contains("is-fullscreen")) {
+      ytContainer.classList.remove("is-fullscreen");
+      if (typeof setNativeLandscape === "function") setNativeLandscape(false);
+      return true;
+    }
+    if (watchView && watchView.classList.contains("active")) {
+      const b = document.getElementById("yt-back-home-btn");
+      if (b) b.click();
+      return true;
+    }
+    if ((settingsView && settingsView.classList.contains("active")) || (profileView && profileView.classList.contains("active"))) {
+      switchView("home-view", "nav-home");
+      if (typeof slideNavIndicator === "function") slideNavIndicator(0);
+      return true;
+    }
+    if (liveView && liveView.classList.contains("active")) {
+      openModal("end-stream-modal");
+      return true;
+    }
+    return false;
+  };
+
+  document.addEventListener("backbutton", (e) => {
+    if (handleBack()) e.preventDefault();
+  }, false);
+
+  if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App) {
+    window.Capacitor.Plugins.App.addListener("backButton", () => {
+      if (!handleBack()) {
+        window.Capacitor.Plugins.App.exitApp();
+      }
+    });
+  }
+}
+
+
 const ALL_SUBJECTS = [
   "Mathematics", "Science", "Physics", "Chemistry", "Biology",
   "History", "Geography", "Civics", "Economics",
@@ -329,6 +374,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   bindAllEvents();
+  initBackButtonHandler();
 
   // Teacher & Student Floating Cams: Draggable + Corner Resizable
   setupFloatingCamBox(
@@ -462,6 +508,14 @@ function bindAllEvents() {
     if (!saved && typeof fbPut === "function") {
       await fbPut("users/" + key, { email, password: pass, createdAt: Date.now() });
     }
+    window._verifiedGmailPass = pass;
+    if (saved && saved.name && saved.roll) {
+      currentUser = { email, name: saved.name, roll: saved.roll };
+      localStorage.setItem("ceo_user", JSON.stringify(currentUser));
+      closeModal("google-picker-modal");
+      enterMainApp();
+      return;
+    }
     selectGoogleAccount(email);
   });
 
@@ -479,6 +533,14 @@ function bindAllEvents() {
     currentUser.name = name;
     currentUser.roll = roll;
     localStorage.setItem("ceo_user", JSON.stringify(currentUser));
+    if (typeof fbPut === "function" && currentUser.email) {
+      const uKey = gmailKey(currentUser.email);
+      fbGet("users/" + uKey).then(existing => {
+        const merged = { ...(existing || {}), email: currentUser.email, name: currentUser.name, roll: currentUser.roll };
+        if (window._verifiedGmailPass) merged.password = window._verifiedGmailPass;
+        fbPut("users/" + uKey, merged);
+      });
+    }
 
     const existingIdx = savedAccounts.findIndex(a => a.email === currentUser.email);
     if (existingIdx >= 0) savedAccounts[existingIdx] = currentUser;
@@ -507,7 +569,10 @@ function bindAllEvents() {
   document.getElementById("nav-profile").addEventListener("click", () => slideNavIndicator(3));
 
   document.getElementById("nav-profile").addEventListener("click", () => switchView("profile-view", "nav-profile"));
-  document.getElementById("settings-btn").addEventListener("click", () => switchView("settings-view", null));
+  const sBtn = document.getElementById("settings-btn");
+  if (sBtn) sBtn.addEventListener("click", () => switchView("settings-view", null));
+  const pSBtn = document.getElementById("profile-open-settings-btn");
+  if (pSBtn) pSBtn.addEventListener("click", () => switchView("settings-view", null));
   document.getElementById("logout-btn").addEventListener("click", () => {
     localStorage.removeItem("ceo_user");
     location.reload();
@@ -2945,6 +3010,25 @@ function setupCustomYouTubePlayer() {
   });
 
   document.getElementById("yt-quality-btn").addEventListener("click", () => {
+    const recVidEl = document.getElementById("yt-recorded-video");
+    const realH = recVidEl ? recVidEl.videoHeight || 0 : 0;
+    const realLabel = realH >= 1000 ? "1080p" : (realH >= 700 ? "720p" : (realH >= 460 ? "480p" : (realH > 0 ? realH + "p" : "Auto")));
+    openCustomPicker(
+      "Video Quality (Source)",
+      "Note: Multi-quality transcoding requires a cloud server. Showing actual uploaded video resolution:",
+      [
+        { value: realLabel, label: realLabel + " (Original Source)" },
+        { value: "saver", label: "Data Saver (Reduced Preload)" }
+      ],
+      currentQualityVal,
+      (val, label) => {
+        currentQualityVal = val;
+        if (recVidEl) recVidEl.preload = val === "saver" ? "none" : "metadata";
+        document.getElementById("yt-quality-btn").textContent = label + " ▾";
+        showHud("Quality: " + label);
+      }
+    );
+    return;
     sheet.classList.add("hidden");
     openCustomPicker(
       "Video Quality",

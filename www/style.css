@@ -471,3 +471,24 @@ h2 { font-size: 20px; font-weight: 700; letter-spacing: -0.3px; }
   .container { max-width: 1320px; }
   .video-grid { grid-template-columns: repeat(4, 1fr); }
 }
+
+
+/* ===== ENSURE TOP BAR & SETTINGS BUTTON ALWAYS VISIBLE ===== */
+#main-top-bar { display: flex !important; z-index: 300 !important; }
+#settings-btn { display: flex !important; opacity: 1 !important; visibility: visible !important; }
+body { padding-bottom: env(safe-area-inset-bottom); }
+.view { padding-bottom: calc(96px + env(safe-area-inset-bottom)) !important; }
+
+/* ===== CROSS-DEVICE RESPONSIVE (MOBILE, TABLET, MAC/PC, SMART TV) ===== */
+@media (min-width: 1024px) {
+  .yt-watch-shell { max-width: 1080px; }
+  .video-grid { grid-template-columns: repeat(3, 1fr); }
+}
+@media (min-width: 1440px) {
+  .container { max-width: 1400px; }
+  .video-grid { grid-template-columns: repeat(4, 1fr); }
+}
+button:focus-visible, input:focus-visible {
+  outline: 2px solid #2563eb !important;
+  outline-offset: 2px;
+}
