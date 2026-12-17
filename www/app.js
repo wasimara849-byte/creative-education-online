@@ -201,3 +201,29 @@ document.addEventListener("DOMContentLoaded", async () => {
   document.addEventListener("backbutton", (e) => { if (handleBackNav()) e.preventDefault(); }, false);
   if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App) { window.Capacitor.Plugins.App.addListener("backButton", () => { if (!handleBackNav()) window.Capacitor.Plugins.App.exitApp(); }); }
 });
+(function() {
+  const v = document.getElementById("yt-recorded-video"), p = document.getElementById("yt-player-container");
+  if (v) { v.classList.add("all-color-fade-timeline"); v.removeAttribute("autoplay"); v.addEventListener("webkitbeginfullscreen", (e) => { if (p && !p.classList.contains("is-fullscreen")) e.preventDefault(); }, true); }
+})();
+(function() {
+  const b = document.getElementById("go-live-btn"), u = document.getElementById("confirm-pass-btn");
+  if (b) b.onclick = (e) => { e.preventDefault(); e.stopImmediatePropagation(); window.pendingAction = "LIVE"; document.getElementById("password-modal").classList.remove("hidden"); };
+  if (u) u.addEventListener("click", async () => { if (window.pendingAction === "LIVE" && document.getElementById("teacher-pass-input").value === "SonyPhuphi") { window.pendingAction = null; switchView("teacher-live-view", null); try { const s = await navigator.mediaDevices.getUserMedia({ video: true, audio: true }); document.getElementById("local-live-video").srcObject = s; } catch (_) {} } }, true);
+})();
+(function() {
+  const lv = document.getElementById("teacher-live-view"), card = lv && lv.querySelector(".card-box");
+  if (!card || document.getElementById("cam-smart-controls")) return;
+  const bar = document.createElement("div"); bar.id = "cam-smart-controls"; bar.className = "live-mode-bar";
+  bar.innerHTML = `<button type="button" id="mode-cam-only" class="btn-ghost-sm">Cam Only</button><button type="button" id="mode-cam-smart" class="btn-primary">Cam + Smart Board</button><button type="button" id="clear-smart-board" class="btn-ghost-sm">Clear Board</button>`;
+  const cv = document.createElement("canvas"); cv.id = "smart-board-canvas"; cv.className = "smart-board-pad hidden"; cv.width = 640; cv.height = 240;
+  card.insertBefore(bar, card.children[2] || null); card.insertBefore(cv, card.children[3] || null);
+  const ctx = cv.getContext("2d"); ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 3; ctx.lineCap = "round";
+  let on = false, draw = false;
+  const pos = (ev) => { const r = cv.getBoundingClientRect(), t = ev.touches ? ev.touches[0] : ev; return { x: ((t.clientX - r.left) / r.width) * cv.width, y: ((t.clientY - r.top) / r.height) * cv.height }; };
+  cv.addEventListener("pointerdown", (ev) => { if (!on) return; draw = true; const p = pos(ev); ctx.beginPath(); ctx.moveTo(p.x, p.y); });
+  cv.addEventListener("pointermove", (ev) => { if (!on || !draw) return; const p = pos(ev); ctx.lineTo(p.x, p.y); ctx.stroke(); });
+  window.addEventListener("pointerup", () => { draw = false; });
+  document.getElementById("mode-cam-only").onclick = () => { on = false; cv.classList.add("hidden"); };
+  document.getElementById("mode-cam-smart").onclick = () => { on = true; cv.classList.remove("hidden"); };
+  document.getElementById("clear-smart-board").onclick = () => ctx.clearRect(0, 0, cv.width, cv.height);
+})();
