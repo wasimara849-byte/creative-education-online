@@ -124,7 +124,20 @@ function fileToDataURL(file) {
   return new Promise((resolve) => {
     if (!file) return resolve(null);
     const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const c = document.createElement("canvas");
+        const maxW = 640;
+        const scale = Math.min(1, maxW / (img.width || maxW));
+        c.width = Math.round((img.width || 640) * scale);
+        c.height = Math.round((img.height || 360) * scale);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        resolve(c.toDataURL("image/jpeg", 0.72));
+      };
+      img.onerror = () => resolve(reader.result);
+      img.src = reader.result;
+    };
     reader.onerror = () => resolve(null);
     reader.readAsDataURL(file);
   });
@@ -1513,6 +1526,7 @@ function openHostCamPairing() {
   document.getElementById("host-pair-code").textContent = hostPairCode;
 
   if (typeof Peer !== "undefined" && !window.camPairPeer) {
+    window.camPairCodeActive = hostPairCode;
     window.camPairPeer = new Peer("ceo-board-" + hostPairCode, PEER_CONFIG);
     window.camPairPeer.on("call", (call) => {
       call.answer();
@@ -1522,6 +1536,7 @@ function openHostCamPairing() {
         tVid.srcObject = remoteStream;
         tVid.muted = true;
         tVid.volume = 0;
+        tVid.play().catch(() => {});
 
         const newVideoTrack = remoteStream.getVideoTracks()[0];
         const newAudioTrack = remoteStream.getAudioTracks()[0];
@@ -2830,7 +2845,7 @@ function createVideoCardElement(v, allVideos) {
   card.className = "video-card";
   const thumbHtml = v.thumb
     ? `<img src="${v.thumb}" alt="${v.title}" />`
-    : (v.blob ? `<video preload="metadata" src="${URL.createObjectURL(v.blob)}"></video>` : `<div style="width:100%;height:100%;background:#18181b;"></div>`);
+    : (v.blob ? `<video preload="metadata" src="${URL.createObjectURL(v.blob)}"></video>` : `<img src="logo.svg" style="width:100%;height:100%;object-fit:contain;padding:24px;background:#0a0a0a;" alt="Lecture" />`);
 
   card.innerHTML = `
     <div class="thumb-box">
