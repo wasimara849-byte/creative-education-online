@@ -492,3 +492,9 @@ button:focus-visible, input:focus-visible {
   outline: 2px solid #2563eb !important;
   outline-offset: 2px;
 }
+
+#yt-player-container { position: relative; width: 100%; aspect-ratio: 16 / 9; max-height: 55vh; overflow: hidden; background: #000; z-index: 5; }
+#yt-player-container video { width: 100%; height: 100%; object-fit: contain; display: block; }
+#yt-player-container.aspect-fill-16-9 video { object-fit: cover; }
+#yt-player-container.is-fullscreen { position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; max-height: 100vh !important; z-index: 99999 !important; }
+.yt-player-chrome, .yt-player-chrome * { pointer-events: auto !important; }

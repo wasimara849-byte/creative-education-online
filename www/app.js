@@ -3246,3 +3246,16 @@ async function renderVideos(filter) {
     container.appendChild(createVideoCardElement(v, merged));
   });
 }
+
+(function() {
+  const c = document.getElementById("yt-player-container");
+  const v = document.getElementById("yt-recorded-video");
+  const aBtn = document.getElementById("yt-aspect-btn");
+  const fBtn = document.getElementById("yt-fullscreen-btn") || document.querySelector("[id*='fullscreen']");
+  const qBtn = document.getElementById("yt-quality-btn");
+  const bBtn = document.getElementById("yt-back-home-btn");
+  if (aBtn && c) aBtn.onclick = (e) => { e.stopPropagation(); c.classList.toggle("aspect-fill-16-9"); aBtn.textContent = c.classList.contains("aspect-fill-16-9") ? "16:9 Fill ▾" : "16:9 Fit ▾"; };
+  if (fBtn && c) fBtn.onclick = async (e) => { e.stopPropagation(); const en = !c.classList.contains("is-fullscreen"); c.classList.toggle("is-fullscreen", en); try { if (en && c.requestFullscreen) await c.requestFullscreen(); else if (!en && document.fullscreenElement && document.exitFullscreen) await document.exitFullscreen(); } catch (_) {} if (typeof setNativeLandscape === "function") setNativeLandscape(en); };
+  if (qBtn && v) qBtn.onclick = (e) => { e.stopPropagation(); const h = v.videoHeight || 720; const bl = h >= 1080 ? "1080p" : h >= 720 ? "720p" : h >= 480 ? "480p" : "360p"; if (typeof openCustomPicker === "function") openCustomPicker("Video Quality", "Select mode:", [{ value: "auto", label: "Auto (" + bl + ")" }, { value: "high", label: "High (" + bl + ")" }, { value: "low", label: "Low / Data Saver" }], "auto", (val, lbl) => { qBtn.textContent = lbl + " ▾"; v.preload = val === "low" ? "none" : "auto"; }); };
+  window.addEventListener("popstate", () => { if (c && c.classList.contains("is-fullscreen")) { c.classList.remove("is-fullscreen"); if (typeof setNativeLandscape === "function") setNativeLandscape(false); history.pushState(null, "", location.href); return; } const wv = document.getElementById("yt-watch-view"); if (wv && wv.classList.contains("active") && bBtn) { bBtn.click(); history.pushState(null, "", location.href); } });
+})();
