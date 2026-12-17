@@ -13,20 +13,26 @@
       <div class="ceo-3d-card"><img src="logo.svg" alt="CEO" class="ceo-intro-logo" /></div>
     </div>
   </div>
+
   <header id="main-top-bar" class="top-bar hidden">
     <div class="brand-wrap"><img src="logo.svg" alt="Logo" class="top-logo" /><span>Creative Education Online</span></div>
     <div class="top-actions">
-      <button type="button" id="go-live-btn" class="live-pill-btn">● GO LIVE</button>
-      <button type="button" id="settings-btn" class="icon-btn">⚙</button>
+      <button type="button" id="go-live-btn" class="live-pill-btn">GO LIVE</button>
+      <button type="button" id="settings-btn" class="icon-btn" aria-label="Settings">CFG</button>
     </div>
   </header>
+
   <main class="container">
     <section id="login-view" class="view active">
-      <div class="card-box">
+      <div class="card-box" id="auth-login-box">
         <h1>Creative Education Online</h1>
-        <p class="muted-sm">Sign in with Gmail & Password</p>
+        <p class="muted-sm">Sign in with Gmail and Password</p>
         <input type="email" id="new-gmail-input" placeholder="Enter Google Gmail (name@gmail.com)" />
-        <input type="password" id="new-gmail-pass" placeholder="Enter account password" />
+        <div class="pass-wrap">
+          <input type="password" id="new-gmail-pass" placeholder="Enter account password" />
+          <button type="button" class="btn-ghost-sm toggle-pass-btn" data-target="new-gmail-pass">SHOW</button>
+        </div>
+        <button type="button" id="forgot-pass-link-btn" class="link-btn">Forgot Password?</button>
         <p id="gmail-auth-err" class="error-msg hidden">Invalid password for this Gmail account.</p>
         <div id="new-user-fields" class="hidden">
           <input type="text" id="student-name-input" placeholder="Full Name (New User)" />
@@ -34,7 +40,29 @@
         </div>
         <button type="button" id="confirm-gmail-btn" class="btn-primary full-width">Continue</button>
       </div>
+
+      <div class="card-box hidden" id="auth-forgot-box">
+        <h2>Reset Password</h2>
+        <p class="muted-sm">Enter linked Gmail to receive recovery code</p>
+        <input type="email" id="reset-email-input" placeholder="Enter your Gmail address" />
+        <button type="button" id="send-reset-code-btn" class="btn-ghost-sm">Send Code</button>
+        <p id="reset-code-hint" class="muted-sm"></p>
+        <input type="text" id="reset-code-input" placeholder="Fill verification code sent to email" />
+        <div class="pass-wrap">
+          <input type="password" id="reset-new-pass" placeholder="New password" />
+          <button type="button" class="btn-ghost-sm toggle-pass-btn" data-target="reset-new-pass">SHOW</button>
+        </div>
+        <div class="pass-wrap">
+          <input type="password" id="reset-confirm-pass" placeholder="Confirm new password" />
+          <button type="button" class="btn-ghost-sm toggle-pass-btn" data-target="reset-confirm-pass">SHOW</button>
+        </div>
+        <div class="action-row">
+          <button type="button" id="apply-new-pass-btn" class="btn-primary">Save Password</button>
+          <button type="button" id="back-to-login-btn" class="btn-ghost-sm">Back to Login</button>
+        </div>
+      </div>
     </section>
+
     <section id="home-view" class="view">
       <h2>Recorded Lectures</h2>
       <input type="search" id="home-video-search" placeholder="Search uploaded videos..." />
@@ -62,87 +90,284 @@
       <div class="yt-watch-shell">
         <div id="yt-player-container" class="gesture-player">
           <video id="yt-recorded-video" playsinline controls></video>
-          <button type="button" id="yt-center-play-btn" class="yt-center-play">▶</button>
+          <button type="button" id="yt-center-play-btn" class="yt-center-play">PLAY</button>
           <div id="yt-player-chrome" class="yt-player-chrome">
-            <button type="button" id="yt-back-home-btn" class="yt-icon-ctrl">←</button>
+            <button type="button" id="yt-back-home-btn" class="yt-icon-ctrl">BACK</button>
             <span id="yt-time-label">0:00 / 0:00</span>
-            <button type="button" id="yt-open-settings-btn" class="yt-icon-ctrl">⚙</button>
-            <button type="button" id="yt-fullscreen-btn" class="yt-icon-ctrl">⛶</button>
+            <button type="button" id="yt-open-settings-btn" class="yt-icon-ctrl">CFG</button>
+            <button type="button" id="yt-fullscreen-btn" class="yt-icon-ctrl">FS</button>
           </div>
         </div>
         <h2 id="yt-watch-title"></h2>
         <p id="yt-watch-meta" class="muted-sm"></p>
         <div class="yt-stats-bar">
-          <span><strong id="stat-views">0</strong> Views</span> •
-          <span><strong id="stat-likes">0</strong> Likes</span> •
+          <span><strong id="stat-views">0</strong> Views</span> |
+          <span><strong id="stat-likes">0</strong> Likes</span> |
           <span><strong id="stat-comments">0</strong> Comments</span>
         </div>
         <div class="action-row">
-          <button type="button" id="yt-like-btn" class="yt-pill">👍 <span id="yt-like-count">Like</span></button>
-          <button type="button" id="yt-back-home-btn-2" class="btn-ghost-sm">Back to Home</button>
+          <button type="button" id="yt-like-btn" class="yt-pill">LIKE (<span id="yt-like-count">0</span>)</button>
+          <button type="button" id="yt-share-btn" class="btn-ghost-sm">SHARE</button>
+          <button type="button" id="yt-back-home-btn-2" class="btn-ghost-sm">HOME</button>
+        </div>
+        <div class="card-box">
+          <h3>Description</h3>
+          <div id="yt-video-desc" class="muted-sm"></div>
         </div>
         <div class="card-box">
           <h3>Class Comments</h3>
           <div id="comments-list"></div>
           <div class="chat-send-row">
             <input type="text" id="comment-input" placeholder="Write a comment..." />
-            <button type="button" id="comment-send-btn" class="btn-primary">Send</button>
+            <button type="button" id="comment-send-btn" class="btn-primary">SEND</button>
           </div>
         </div>
         <h3>Suggested App Videos</h3>
         <div id="suggested-videos" class="video-grid"></div>
       </div>
     </section>
+
     <section id="teacher-live-view" class="view">
       <div class="card-box">
-        <h2>Live Classroom</h2>
+        <div class="action-row">
+          <h2>Live Classroom (1080p60 Low-Buffer)</h2>
+          <button type="button" id="end-live-btn" class="btn-danger">END STREAM</button>
+        </div>
+        <div class="live-mode-bar">
+          <button type="button" id="mode-cam-only" class="btn-ghost-sm">CAM ONLY</button>
+          <button type="button" id="mode-board-only" class="btn-ghost-sm">BOARD ONLY</button>
+          <button type="button" id="mode-cam-smart" class="btn-primary">CAM + BOARD</button>
+          <button type="button" id="clear-smart-board" class="btn-ghost-sm">CLEAR</button>
+        </div>
+        <div class="live-mode-bar">
+          <button type="button" id="lock-chat-btn" class="btn-ghost-sm">CHAT: OPEN</button>
+          <button type="button" id="lock-cam-btn" class="btn-ghost-sm">STU CAM: OPEN</button>
+          <button type="button" id="lock-mic-btn" class="btn-ghost-sm">STU MIC: OPEN</button>
+          <button type="button" id="open-poll-btn" class="btn-ghost-sm">POLL</button>
+        </div>
+        <div class="live-mode-bar">
+          <select id="preset-50-select"></select>
+          <select id="shape-tool-select">
+            <option value="free">Freehand</option>
+            <option value="line">Line</option>
+            <option value="rect">Rectangle</option>
+            <option value="circle">Circle</option>
+            <option value="triangle">Triangle</option>
+            <option value="arrow">Arrow</option>
+            <option value="ellipse">Ellipse</option>
+            <option value="star">Star</option>
+            <option value="polygon">8-Edge Polygon</option>
+          </select>
+          <button type="button" id="import-board-img-btn" class="btn-ghost-sm">IMPORT IMG</button>
+          <input type="file" id="board-img-file" accept="image/*" class="hidden" />
+        </div>
+        <div class="live-mode-bar">
+          <input type="text" id="second-cam-url" placeholder="2nd Phone Cam stream URL / code" />
+          <button type="button" id="connect-2nd-cam-btn" class="btn-ghost-sm">2ND CAM</button>
+        </div>
         <video id="local-live-video" autoplay playsinline muted></video>
-        <button type="button" id="end-live-btn" class="btn-danger">End Stream</button>
+        <video id="second-phone-video" autoplay playsinline controls class="hidden"></video>
+        <div id="smart-board-wrap" class="smart-board-wrap">
+          <canvas id="smart-board-canvas" class="smart-board-pad" width="960" height="540"></canvas>
+          <div id="board-8-handles" class="board-handles">
+            <span class="h-pt" data-edge="nw"></span><span class="h-pt" data-edge="n"></span><span class="h-pt" data-edge="ne"></span>
+            <span class="h-pt" data-edge="e"></span><span class="h-pt" data-edge="se"></span><span class="h-pt" data-edge="s"></span>
+            <span class="h-pt" data-edge="sw"></span><span class="h-pt" data-edge="w"></span>
+          </div>
+        </div>
+        <div id="live-poll-box" class="card-box hidden">
+          <input type="text" id="poll-question-input" placeholder="Poll question" />
+          <input type="text" id="poll-options-input" placeholder="Options (comma separated)" />
+          <button type="button" id="start-poll-btn" class="btn-primary">LAUNCH POLL</button>
+          <div id="poll-results-list" class="muted-sm"></div>
+        </div>
+      </div>
+    </section>
+    <section id="yt-watch-view" class="view">
+      <div class="yt-watch-shell">
+        <div id="yt-player-container" class="gesture-player">
+          <video id="yt-recorded-video" playsinline controls></video>
+          <button type="button" id="yt-center-play-btn" class="yt-center-play">PLAY</button>
+          <div id="yt-player-chrome" class="yt-player-chrome">
+            <button type="button" id="yt-back-home-btn" class="yt-icon-ctrl">BACK</button>
+            <span id="yt-time-label">0:00 / 0:00</span>
+            <button type="button" id="yt-open-settings-btn" class="yt-icon-ctrl">CFG</button>
+            <button type="button" id="yt-fullscreen-btn" class="yt-icon-ctrl">FS</button>
+          </div>
+        </div>
+        <h2 id="yt-watch-title"></h2>
+        <p id="yt-watch-meta" class="muted-sm"></p>
+        <div class="yt-stats-bar">
+          <span><strong id="stat-views">0</strong> Views</span> |
+          <span><strong id="stat-likes">0</strong> Likes</span> |
+          <span><strong id="stat-comments">0</strong> Comments</span>
+        </div>
+        <div class="action-row">
+          <button type="button" id="yt-like-btn" class="yt-pill">LIKE (<span id="yt-like-count">0</span>)</button>
+          <button type="button" id="yt-share-btn" class="btn-ghost-sm">SHARE</button>
+          <button type="button" id="yt-back-home-btn-2" class="btn-ghost-sm">HOME</button>
+        </div>
+        <div class="card-box">
+          <h3>Description</h3>
+          <div id="yt-video-desc" class="muted-sm"></div>
+        </div>
+        <div class="card-box">
+          <h3>Class Comments</h3>
+          <div id="comments-list"></div>
+          <div class="chat-send-row">
+            <input type="text" id="comment-input" placeholder="Write a comment..." />
+            <button type="button" id="comment-send-btn" class="btn-primary">SEND</button>
+          </div>
+        </div>
+        <h3>Suggested App Videos</h3>
+        <div id="suggested-videos" class="video-grid"></div>
+      </div>
+    </section>
+
+    <section id="teacher-live-view" class="view">
+      <div class="card-box">
+        <div class="action-row">
+          <h2>Live Classroom (1080p60 Low-Buffer)</h2>
+          <button type="button" id="end-live-btn" class="btn-danger">END STREAM</button>
+        </div>
+        <div class="live-mode-bar">
+          <button type="button" id="mode-cam-only" class="btn-ghost-sm">CAM ONLY</button>
+          <button type="button" id="mode-board-only" class="btn-ghost-sm">BOARD ONLY</button>
+          <button type="button" id="mode-cam-smart" class="btn-primary">CAM + BOARD</button>
+          <button type="button" id="clear-smart-board" class="btn-ghost-sm">CLEAR</button>
+        </div>
+        <div class="live-mode-bar">
+          <button type="button" id="lock-chat-btn" class="btn-ghost-sm">CHAT: OPEN</button>
+          <button type="button" id="lock-cam-btn" class="btn-ghost-sm">STU CAM: OPEN</button>
+          <button type="button" id="lock-mic-btn" class="btn-ghost-sm">STU MIC: OPEN</button>
+          <button type="button" id="open-poll-btn" class="btn-ghost-sm">POLL</button>
+        </div>
+        <div class="live-mode-bar">
+          <select id="preset-50-select"></select>
+          <select id="shape-tool-select">
+            <option value="free">Freehand</option>
+            <option value="line">Line</option>
+            <option value="rect">Rectangle</option>
+            <option value="circle">Circle</option>
+            <option value="triangle">Triangle</option>
+            <option value="arrow">Arrow</option>
+            <option value="ellipse">Ellipse</option>
+            <option value="star">Star</option>
+            <option value="polygon">8-Edge Polygon</option>
+          </select>
+          <button type="button" id="import-board-img-btn" class="btn-ghost-sm">IMPORT IMG</button>
+          <input type="file" id="board-img-file" accept="image/*" class="hidden" />
+        </div>
+        <div class="live-mode-bar">
+          <input type="text" id="second-cam-url" placeholder="2nd Phone Cam stream URL / code" />
+          <button type="button" id="connect-2nd-cam-btn" class="btn-ghost-sm">2ND CAM</button>
+        </div>
+        <video id="local-live-video" autoplay playsinline muted></video>
+        <video id="second-phone-video" autoplay playsinline controls class="hidden"></video>
+        <div id="smart-board-wrap" class="smart-board-wrap">
+          <canvas id="smart-board-canvas" class="smart-board-pad" width="960" height="540"></canvas>
+          <div id="board-8-handles" class="board-handles">
+            <span class="h-pt" data-edge="nw"></span><span class="h-pt" data-edge="n"></span><span class="h-pt" data-edge="ne"></span>
+            <span class="h-pt" data-edge="e"></span><span class="h-pt" data-edge="se"></span><span class="h-pt" data-edge="s"></span>
+            <span class="h-pt" data-edge="sw"></span><span class="h-pt" data-edge="w"></span>
+          </div>
+        </div>
+        <div id="live-poll-box" class="card-box hidden">
+          <input type="text" id="poll-question-input" placeholder="Poll question" />
+          <input type="text" id="poll-options-input" placeholder="Options (comma separated)" />
+          <button type="button" id="start-poll-btn" class="btn-primary">LAUNCH POLL</button>
+          <div id="poll-results-list" class="muted-sm"></div>
+        </div>
       </div>
     </section>
     <section id="profile-view" class="view">
       <div class="card-box">
         <h2>Student Profile</h2>
         <p id="profile-name"></p><p id="profile-roll"></p><p id="profile-email"></p>
-        <button type="button" id="profile-open-settings-btn" class="btn-primary full-width">Open Settings</button>
-        <button type="button" id="logout-btn" class="btn-ghost-sm full-width">Logout</button>
+        <button type="button" id="profile-open-settings-btn" class="btn-primary full-width">OPEN SETTINGS</button>
+        <button type="button" id="logout-btn" class="btn-ghost-sm full-width">LOGOUT</button>
       </div>
     </section>
+
     <section id="settings-view" class="view">
       <div class="card-box">
         <h2>Settings</h2>
         <div class="setting-row" id="custom-intro-setting-row">
-          <div><strong>Custom 10s Intro Animation</strong><p class="muted-sm" id="custom-intro-status">Supports up to 10s intro video (Password required)</p></div>
-          <span class="btn-ghost-sm">Set Video</span>
+          <div><strong>Custom 10s Intro Animation</strong><p class="muted-sm" id="custom-intro-status">Default or up to 10s custom intro</p></div>
+          <span class="btn-ghost-sm">SET VIDEO</span>
         </div>
         <input type="file" id="custom-intro-file-input" accept="video/*" class="hidden" />
+        <div class="setting-row">
+          <div><strong>WhatsApp Contact</strong><p class="muted-sm" id="wa-contact-display">Not set</p></div>
+          <button type="button" id="save-wa-btn" class="btn-ghost-sm">SAVE WA</button>
+        </div>
+        <input type="text" id="wa-contact-input" placeholder="Enter WhatsApp number or link" />
+        <div class="setting-row">
+          <div><strong>Video Archive</strong><p class="muted-sm">View archived or deleted lectures</p></div>
+          <button type="button" id="toggle-archive-btn" class="btn-ghost-sm">VIEW ARCHIVE</button>
+        </div>
+        <div id="video-archive-list" class="muted-sm"></div>
+        <div class="card-box">
+          <strong>Update Password</strong>
+          <div class="pass-wrap">
+            <input type="password" id="upd-new-pass" placeholder="New password" />
+            <button type="button" class="btn-ghost-sm toggle-pass-btn" data-target="upd-new-pass">SHOW</button>
+          </div>
+          <div class="pass-wrap">
+            <input type="password" id="upd-confirm-pass" placeholder="Confirm password" />
+            <button type="button" class="btn-ghost-sm toggle-pass-btn" data-target="upd-confirm-pass">SHOW</button>
+          </div>
+          <button type="button" id="update-pass-btn" class="btn-primary full-width">UPDATE PASSWORD</button>
+        </div>
       </div>
     </section>
   </main>
+
   <div id="yt-settings-backdrop" class="modal hidden">
     <div id="yt-settings-sheet" class="yt-settings-sheet-fixed">
-      <div class="yt-sheet-head"><strong>Playback Settings</strong><button type="button" id="yt-close-sheet-btn" class="btn-ghost-sm">Done</button></div>
-      <div class="yt-sheet-row"><span>Aspect Ratio (16:9 / 1:1)</span><button type="button" id="yt-aspect-btn" class="btn-ghost-sm">16:9 Fit ▾</button></div>
-      <div class="yt-sheet-row"><span>Video Quality</span><button type="button" id="yt-quality-btn" class="btn-ghost-sm">Detecting... ▾</button></div>
-      <div class="yt-sheet-row"><span>Loop Video</span><button type="button" id="yt-loop-toggle" class="btn-ghost-sm">Off</button></div>
+      <div class="yt-sheet-head"><strong>Playback Settings</strong><button type="button" id="yt-close-sheet-btn" class="btn-ghost-sm">DONE</button></div>
+      <div class="yt-sheet-row"><span>Aspect Ratio (16:9 / 1:1)</span><button type="button" id="yt-aspect-btn" class="btn-ghost-sm">16:9 FIT</button></div>
+      <div class="yt-sheet-row"><span>Video Quality</span><button type="button" id="yt-quality-btn" class="btn-ghost-sm">SOURCE</button></div>
+      <div class="yt-sheet-row"><span>Loop Video</span><button type="button" id="yt-loop-toggle" class="btn-ghost-sm">OFF</button></div>
     </div>
   </div>
+
   <div id="upload-modal" class="modal hidden">
     <div class="modal-card">
       <h3>Upload Lecture</h3>
       <input type="text" id="upload-title-input" placeholder="Video title" />
       <select id="upload-subject-select"></select>
+      <textarea id="upload-desc-input" rows="3" placeholder="Description & website links (https://...)"></textarea>
+      <label class="muted-sm">Select Video File</label>
       <input type="file" id="upload-file-input" accept="video/*" />
-      <div class="action-row"><button type="button" id="submit-upload-btn" class="btn-primary">Publish</button><button type="button" id="close-upload-btn" class="btn-ghost-sm">Cancel</button></div>
+      <label class="muted-sm">Select Custom Thumbnail Image</label>
+      <input type="file" id="upload-thumb-input" accept="image/*" />
+      <div class="action-row"><button type="button" id="submit-upload-btn" class="btn-primary">PUBLISH</button><button type="button" id="close-upload-btn" class="btn-ghost-sm">CANCEL</button></div>
     </div>
   </div>
+
   <div id="password-modal" class="modal hidden">
     <div class="modal-card">
       <h3>Enter Teacher Password</h3>
-      <input type="password" id="teacher-pass-input" placeholder="Password" />
-      <div class="action-row"><button type="button" id="confirm-pass-btn" class="btn-primary">Unlock</button><button type="button" id="cancel-pass-btn" class="btn-ghost-sm">Cancel</button></div>
+      <div class="pass-wrap">
+        <input type="password" id="teacher-pass-input" placeholder="Password" />
+        <button type="button" class="btn-ghost-sm toggle-pass-btn" data-target="teacher-pass-input">SHOW</button>
+      </div>
+      <div class="action-row"><button type="button" id="confirm-pass-btn" class="btn-primary">UNLOCK</button><button type="button" id="cancel-pass-btn" class="btn-ghost-sm">CANCEL</button></div>
     </div>
   </div>
+
+  <div id="back-confirm-modal" class="modal hidden">
+    <div class="modal-card">
+      <h3>Do you want back?</h3>
+      <p class="muted-sm">Return to Home page?</p>
+      <div class="action-row">
+        <button type="button" id="confirm-back-yes-btn" class="btn-primary">YES (HOME)</button>
+        <button type="button" id="confirm-back-no-btn" class="btn-ghost-sm">NO (STAY)</button>
+      </div>
+    </div>
+  </div>
+
   <nav id="main-bottom-nav" class="bottom-nav liquid-glass-nav hidden">
     <div class="nav-pill-slider" id="nav-pill-slider"></div>
     <button type="button" id="nav-home" class="nav-item active" data-idx="0"><span>Home</span></button>
@@ -150,6 +375,7 @@
     <button type="button" id="upload-video-btn" class="nav-item upload-btn" data-idx="2"><span class="plus-badge">+</span><span>Upload</span></button>
     <button type="button" id="nav-profile" class="nav-item" data-idx="3"><span>Profile</span></button>
   </nav>
+
   <script src="app.js"></script>
 </body>
 </html>
