@@ -1,3 +1,29 @@
+
+const FIREBASE_DB_URL = "https://creative-education-online-default-rtdb.firebaseio.com";
+
+async function fbPut(path, data) {
+  try {
+    await fetch(`${FIREBASE_DB_URL}/${path}.json`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data)
+    });
+  } catch (_) {}
+}
+
+async function fbDelete(path) {
+  try {
+    await fetch(`${FIREBASE_DB_URL}/${path}.json`, { method: "DELETE" });
+  } catch (_) {}
+}
+
+async function fbGet(path) {
+  try {
+    const res = await fetch(`${FIREBASE_DB_URL}/${path}.json`);
+    return await res.json();
+  } catch (_) { return null; }
+}
+
 const LIVE_SLOTS = [
   "ceo-live-slot-1",
   "ceo-live-slot-2",
@@ -402,6 +428,7 @@ function bindAllEvents() {
     closeModal("upload-modal");
     switchView("home-view", "nav-home");
     renderVideos(currentFilter);
+    fbPut("videos/" + Date.now(), { title, subject: uploadSubjectVal, thumb: thumbUrl || null, date: new Date().toLocaleDateString("en-US"), isRemote: true });
     broadcastCatalogUpdate();
   });
 
@@ -1050,39 +1077,21 @@ function startCatalogHostNode() {
   catalogPeer.on("error", () => { catalogPeer = null; });
 }
 
-function discoverAllLiveRoomsAndCatalog() {
-  if (typeof Peer === "undefined") return;
-  discoveredLives = {};
-  renderLiveBannersStack();
+async function discoverAllLiveRoomsAndCatalog() {
+  const livesData = await fbGet("lives");
+  if (livesData && typeof livesData === "object") {
+    discoveredLives = { ...livesData };
+    renderLiveBannersStack();
+  } else {
+    discoveredLives = {};
+    renderLiveBannersStack();
+  }
 
-  const probe = new Peer(PEER_CONFIG);
-  probe.on("open", () => {
-    LIVE_SLOTS.forEach(slotId => {
-      if (slotId === activeRoomId) return;
-      const conn = probe.connect(slotId);
-      conn.on("open", () => conn.send({ type: "PING_LIVE" }));
-      conn.on("data", (data) => {
-        if (data.type === "LIVE_STATUS" && data.live) {
-          discoveredLives[slotId] = {
-            roomId: slotId,
-            title: data.title,
-            teacher: data.teacher,
-            thumb: data.thumb || null
-          };
-          renderLiveBannersStack();
-        }
-      });
-    });
-
-    const catConn = probe.connect("ceo-catalog-host");
-    catConn.on("open", () => catConn.send({ type: "GET_CATALOG" }));
-    catConn.on("data", (data) => {
-      if (data.type === "CATALOG_LIST") {
-        remoteVideoCatalog = data.items || [];
-        renderVideos(currentFilter);
-      }
-    });
-  });
+  const vidsData = await fbGet("videos");
+  if (vidsData && typeof vidsData === "object") {
+    remoteVideoCatalog = Object.keys(vidsData).map(k => ({ id: k, ...vidsData[k] })).reverse();
+    renderVideos(currentFilter);
+  }
 }
 
 function renderLiveBannersStack() {
@@ -1502,6 +1511,7 @@ function finalizeEndStreamForTeacher() {
     liveStream = null;
   }
   if (activeRoomId) {
+    fbDelete("lives/" + activeRoomId);
     delete discoveredLives[activeRoomId];
     activeRoomId = null;
   }
