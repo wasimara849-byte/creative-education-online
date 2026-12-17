@@ -1,4 +1,58 @@
 
+let activeStatsKey = null;
+let controlsHideTimer = null;
+let likedVideoKeys = JSON.parse(localStorage.getItem("ceo_liked_keys") || "{}");
+
+function makeStatsKey(title) {
+  return String(title || "video").toLowerCase().replace(/[^a-z0-9]+/g, "_").slice(0, 60);
+}
+
+function play5SecIntroThen(callback) {
+  const intro = document.getElementById("ceo-3d-intro");
+  if (!intro) { if (callback) callback(); return; }
+  intro.classList.remove("hidden");
+  clearTimeout(window._ceoIntroTimer);
+  window._ceoIntroTimer = setTimeout(() => {
+    intro.classList.add("hidden");
+    if (callback) callback();
+  }, 5000);
+}
+
+function showPlayerControlsTemp() {
+  const chrome = document.getElementById("yt-player-chrome");
+  if (!chrome) return;
+  chrome.classList.remove("controls-hidden");
+  clearTimeout(controlsHideTimer);
+  controlsHideTimer = setTimeout(() => {
+    const recVid = document.getElementById("yt-recorded-video");
+    const isPaused = !watchingLiveMode && recVid && recVid.paused;
+    if (!isPaused) chrome.classList.add("controls-hidden");
+  }, 3000);
+}
+
+async function loadAndIncrementStats(title) {
+  activeStatsKey = makeStatsKey(title);
+  const existing = (typeof fbGet === "function" ? await fbGet("stats/" + activeStatsKey) : null) || { views: 0, likes: 0, comments: 0 };
+  existing.views = (existing.views || 0) + 1;
+  if (typeof fbPut === "function") fbPut("stats/" + activeStatsKey, existing);
+  renderStatsUI(existing);
+}
+
+function renderStatsUI(stats) {
+  const v = document.getElementById("stat-views");
+  const l = document.getElementById("stat-likes");
+  const c = document.getElementById("stat-comments");
+  if (v) v.textContent = String(stats.views || 0);
+  if (l) l.textContent = String(stats.likes || 0);
+  if (c) c.textContent = String(stats.comments || 0);
+  const likeBtn = document.getElementById("yt-like-btn");
+  const likeLbl = document.getElementById("yt-like-count");
+  const isLiked = !!likedVideoKeys[activeStatsKey];
+  if (likeBtn) likeBtn.classList.toggle("liked-active", isLiked);
+  if (likeLbl) likeLbl.textContent = isLiked ? "Liked" : "Like";
+}
+
+
 const FIREBASE_DB_URL = "https://creative-education-online-default-rtdb.firebaseio.com";
 
 async function fbPut(path, data) {
@@ -820,10 +874,15 @@ function bindAllEvents() {
   });
 
   // Student Action Pills
-  let liked = false;
-  document.getElementById("yt-like-btn").addEventListener("click", () => {
-    liked = !liked;
-    document.getElementById("yt-like-count").textContent = liked ? "Liked" : "Like";
+  document.getElementById("yt-like-btn").addEventListener("click", async () => {
+    if (!activeStatsKey) activeStatsKey = makeStatsKey(document.getElementById("yt-watch-title").textContent);
+    const wasLiked = !!likedVideoKeys[activeStatsKey];
+    likedVideoKeys[activeStatsKey] = !wasLiked;
+    localStorage.setItem("ceo_liked_keys", JSON.stringify(likedVideoKeys));
+    const stats = (typeof fbGet === "function" ? await fbGet("stats/" + activeStatsKey) : null) || { views: 1, likes: 0, comments: 0 };
+    stats.likes = Math.max(0, (stats.likes || 0) + (wasLiked ? -1 : 1));
+    if (typeof fbPut === "function") fbPut("stats/" + activeStatsKey, stats);
+    renderStatsUI(stats);
   });
 
   document.getElementById("yt-hand-pill-btn").addEventListener("click", () => {
@@ -863,6 +922,14 @@ function bindAllEvents() {
     const msg = input.value.trim();
     if (!msg) return;
     appendChatMessage(currentUser.name, msg, false);
+    if (activeStatsKey && typeof fbGet === "function") {
+      fbGet("stats/" + activeStatsKey).then(st => {
+        const s = st || { views: 1, likes: 0, comments: 0 };
+        s.comments = (s.comments || 0) + 1;
+        fbPut("stats/" + activeStatsKey, s);
+        renderStatsUI(s);
+      });
+    }
     broadcastToStudents({ type: "CHAT", sender: currentUser.name, text: msg });
     input.value = "";
   });
@@ -1419,7 +1486,9 @@ async function openRecordedVideoInYouTubeView(videoObj, allVideos) {
       recVid.ontimeupdate = function() {
         this.ontimeupdate = null;
         recVid.currentTime = 0;
-        recVid.play().catch(() => {});
+        loadAndIncrementStats(videoObj.title);
+      showPlayerControlsTemp();
+      play5SecIntroThen(() => { recVid.play().catch(() => {}); });
       };
     } else {
       recVid.play().catch(() => {});
@@ -2557,7 +2626,7 @@ function setupCustomYouTubePlayer() {
   const speedPill = document.getElementById("yt-speed-pill");
   const fsBtn = document.getElementById("yt-fs-btn");
   const gearBtn = document.getElementById("yt-playback-gear-btn");
-  const sheet = document.getElementById("yt-settings-sheet");
+  const sheet = document.getElementById("yt-settings-backdrop") || document.getElementById("yt-settings-sheet");
   const closeSheetBtn = document.getElementById("yt-close-sheet-btn");
 
   let brightness = 1.0;
@@ -2765,6 +2834,7 @@ function setupCustomYouTubePlayer() {
   }
 
   container.addEventListener("pointerdown", (e) => {
+    showPlayerControlsTemp();
     if (e.target.closest(".yt-player-chrome") || e.target.closest(".yt-settings-sheet") || e.target.closest(".yt-center-play") || e.target.closest(".yt-lock-overlay")) return;
     if (!gestureEnabled) return;
 

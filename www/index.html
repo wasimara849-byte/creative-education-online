@@ -263,6 +263,19 @@
           <!-- Mode C: Recorded Video Stage -->
           <video id="yt-recorded-video" playsinline preload="metadata" class="yt-rec-stage hidden"></video>
 
+          
+          <!-- 5-SECOND 3D AFTER EFFECTS STYLE INTRO ANIMATION -->
+          <div id="ceo-3d-intro" class="ceo-intro-overlay hidden">
+            <div class="ceo-intro-stage">
+              <div class="ceo-3d-card">
+                <img src="logo.svg" alt="Creative Education Online" class="ceo-intro-logo" />
+                <div class="ceo-intro-sweep"></div>
+              </div>
+              <div class="ceo-intro-title">CREATIVE EDUCATION <span>ONLINE</span></div>
+              <div class="ceo-intro-bar"><div class="ceo-intro-bar-fill"></div></div>
+            </div>
+          </div>
+
           <!-- Center Play/Pause Button -->
           <button type="button" id="yt-center-play-btn" class="yt-center-play hidden" aria-label="Play or Pause">
             <svg id="yt-center-play-icon" width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
@@ -313,37 +326,7 @@
             </div>
           </div>
 
-          <!-- Playback Settings Sheet -->
-          <div id="yt-settings-sheet" class="yt-settings-sheet hidden">
-            <div class="yt-sheet-head">
-              <strong>Playback Settings</strong>
-              <button type="button" id="yt-close-sheet-btn" class="btn-ghost-sm">Done</button>
-            </div>
-            <div class="yt-sheet-row">
-              <span>Aspect Ratio</span>
-              <button type="button" id="yt-aspect-btn" class="btn-ghost-sm">16:9 Wide ▾</button>
-            </div>
-            <div class="yt-sheet-row">
-              <span>Playback Speed</span>
-              <button type="button" id="yt-speed-btn" class="btn-ghost-sm">1x Normal ▾</button>
-            </div>
-            <div class="yt-sheet-row">
-              <span>Video Quality</span>
-              <button type="button" id="yt-quality-btn" class="btn-ghost-sm">720p ▾</button>
-            </div>
-            <div class="yt-sheet-row">
-              <span>Loop Video</span>
-              <button type="button" id="yt-loop-toggle" class="btn-ghost-sm">Off</button>
-            </div>
-            <div class="yt-sheet-row">
-              <span>150% Vocal Audio Boost</span>
-              <button type="button" id="yt-boost-toggle" class="btn-ghost-sm">Off</button>
-            </div>
-            <div class="yt-sheet-row">
-              <span>Screen Touch Lock</span>
-              <button type="button" id="yt-lock-screen-btn" class="btn-ghost-sm">Lock</button>
-            </div>
-          </div>
+          
         </div>
 
         <!-- TECHNO GAMERZ STYLE SIDE FLOATING TEACHER CAM (DRAGGABLE, RESIZABLE & HIDEABLE) -->
@@ -361,6 +344,13 @@
         <div class="yt-info-section">
           <h2 id="yt-watch-title" class="yt-video-title">Sony Mam Live</h2>
           <p id="yt-watch-meta" class="yt-meta-line">Creative Education Online • Live Stream</p>
+          <div id="yt-stats-bar" class="yt-stats-bar">
+            <span><strong id="stat-views">0</strong> Views</span>
+            <span>•</span>
+            <span><strong id="stat-likes">0</strong> Likes</span>
+            <span>•</span>
+            <span><strong id="stat-comments">0</strong> Comments</span>
+          </div>
 
           <div class="yt-channel-row">
             <div class="yt-channel-left">
@@ -657,5 +647,40 @@
   </div>
 
   <script src="app.js"></script>
+
+  <!-- FULLSCREEN BOTTOM-SHEET PLAYBACK SETTINGS (NEVER CUTS OFF) -->
+  <div id="yt-settings-backdrop" class="modal hidden" style="z-index:10050;align-items:flex-end;padding:0;">
+    <div id="yt-settings-sheet" class="yt-settings-sheet-fixed">
+      <div class="yt-sheet-head">
+        <strong>Playback Settings</strong>
+        <button type="button" id="yt-close-sheet-btn" class="btn-ghost-sm">Done</button>
+      </div>
+      <div class="yt-sheet-row">
+        <span>Aspect Ratio</span>
+        <button type="button" id="yt-aspect-btn" class="btn-ghost-sm">16:9 Wide ▾</button>
+      </div>
+      <div class="yt-sheet-row">
+        <span>Playback Speed</span>
+        <button type="button" id="yt-speed-btn" class="btn-ghost-sm">1x Normal ▾</button>
+      </div>
+      <div class="yt-sheet-row">
+        <span>Video Quality</span>
+        <button type="button" id="yt-quality-btn" class="btn-ghost-sm">720p ▾</button>
+      </div>
+      <div class="yt-sheet-row">
+        <span>Loop Video</span>
+        <button type="button" id="yt-loop-toggle" class="btn-ghost-sm">Off</button>
+      </div>
+      <div class="yt-sheet-row">
+        <span>150% Vocal Audio Boost</span>
+        <button type="button" id="yt-boost-toggle" class="btn-ghost-sm">Off</button>
+      </div>
+      <div class="yt-sheet-row">
+        <span>Screen Touch Lock</span>
+        <button type="button" id="yt-lock-screen-btn" class="btn-ghost-sm">Lock</button>
+      </div>
+    </div>
+  </div>
+
 </body>
 </html>
