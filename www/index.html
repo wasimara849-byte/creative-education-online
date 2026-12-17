@@ -60,6 +60,8 @@
       <div id="saved-accounts-list" class="saved-accounts"></div>
       <div class="field" style="margin-top:10px;">
         <input type="email" id="new-gmail-input" placeholder="Enter Google Gmail (e.g. name@gmail.com)" />
+        <input type="password" id="new-gmail-pass" placeholder="Enter account password *" style="margin-top:8px;" />
+        <p id="gmail-auth-err" class="error-msg hidden">Invalid password for this Gmail account.</p>
       </div>
       <div class="modal-actions">
         <button type="button" id="close-picker-btn" class="btn-outline">Cancel</button>
@@ -92,6 +94,9 @@
 
         <div class="section-head">
           <h2>Recorded Lectures</h2>
+          <div class="search-wrap" style="margin:10px 0;">
+            <input type="search" id="home-video-search" placeholder="Search uploaded videos..." style="width:100%;padding:10px 14px;border-radius:12px;border:1px solid var(--input-border);background:var(--card);color:var(--text);" />
+          </div>
           <div class="tabs" id="subject-tabs">
             <button type="button" class="tab active" data-filter="All">All</button>
             <button type="button" class="tab" data-filter="Live Replay">Live Replays</button>
@@ -266,6 +271,7 @@
           
           <!-- 5-SECOND 3D AFTER EFFECTS STYLE INTRO ANIMATION -->
           <div id="ceo-3d-intro" class="ceo-intro-overlay hidden">
+            <video id="ceo-custom-intro-vid" class="hidden" playsinline style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;z-index:45;"></video>
             <div class="ceo-intro-stage">
               <div class="ceo-3d-card">
                 <img src="logo.svg" alt="Creative Education Online" class="ceo-intro-logo" />
@@ -469,6 +475,14 @@
             <button type="button" id="gesture-toggle-btn" class="status-badge-green">Active</button>
           </div>
 
+          <div class="setting-row" id="custom-intro-setting-row">
+            <div>
+              <strong>Custom 5s Intro Animation</strong>
+              <p class="muted-sm" id="custom-intro-status">Default 3D intro active (Password required)</p>
+            </div>
+            <span class="btn-ghost-sm">Set Video</span>
+          </div>
+          <input type="file" id="custom-intro-file-input" accept="video/*" class="hidden" />
           <div class="setting-row" id="change-pass-row">
             <div>
               <strong>Change Teacher Password</strong>

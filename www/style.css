@@ -383,3 +383,7 @@ h2 { font-size: 20px; font-weight: 700; letter-spacing: -0.3px; }
   background: #2563eb !important; color: #ffffff !important; border-color: #2563eb !important;
 }
 .yt-pill.liked-active svg { fill: #ffffff; stroke: #ffffff; }
+
+
+.yt-center-play { transition: opacity 0.25s ease; }
+.yt-center-play.controls-hidden { opacity: 0 !important; pointer-events: none !important; }

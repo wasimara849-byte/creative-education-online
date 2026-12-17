@@ -1,4 +1,10 @@
 
+let currentSearchQuery = "";
+function gmailKey(email) {
+  return String(email || "").toLowerCase().trim().replace(/[^a-z0-9]/g, "_");
+}
+
+
 let activeStatsKey = null;
 let controlsHideTimer = null;
 let likedVideoKeys = JSON.parse(localStorage.getItem("ceo_liked_keys") || "{}");
@@ -9,10 +15,26 @@ function makeStatsKey(title) {
 
 function play5SecIntroThen(callback) {
   const intro = document.getElementById("ceo-3d-intro");
+  const customVid = document.getElementById("ceo-custom-intro-vid");
+  const defaultStage = intro ? intro.querySelector(".ceo-intro-stage") : null;
   if (!intro) { if (callback) callback(); return; }
   intro.classList.remove("hidden");
+
+  const savedIntroUrl = window._customIntroBlobUrl || localStorage.getItem("ceo_custom_intro_url");
+  if (customVid && savedIntroUrl) {
+    if (defaultStage) defaultStage.classList.add("hidden");
+    customVid.src = savedIntroUrl;
+    customVid.classList.remove("hidden");
+    customVid.currentTime = 0;
+    customVid.play().catch(() => {});
+  } else {
+    if (customVid) customVid.classList.add("hidden");
+    if (defaultStage) defaultStage.classList.remove("hidden");
+  }
+
   clearTimeout(window._ceoIntroTimer);
   window._ceoIntroTimer = setTimeout(() => {
+    if (customVid) { customVid.pause(); customVid.classList.add("hidden"); }
     intro.classList.add("hidden");
     if (callback) callback();
   }, 5000);
@@ -20,13 +42,17 @@ function play5SecIntroThen(callback) {
 
 function showPlayerControlsTemp() {
   const chrome = document.getElementById("yt-player-chrome");
-  if (!chrome) return;
-  chrome.classList.remove("controls-hidden");
+  const cBtn = document.getElementById("yt-center-play-btn");
+  if (chrome) chrome.classList.remove("controls-hidden");
+  if (cBtn && !watchingLiveMode) cBtn.classList.remove("controls-hidden");
   clearTimeout(controlsHideTimer);
   controlsHideTimer = setTimeout(() => {
     const recVid = document.getElementById("yt-recorded-video");
     const isPaused = !watchingLiveMode && recVid && recVid.paused;
-    if (!isPaused) chrome.classList.add("controls-hidden");
+    if (!isPaused) {
+      if (chrome) chrome.classList.add("controls-hidden");
+      if (cBtn) cBtn.classList.add("controls-hidden");
+    }
   }, 3000);
 }
 
@@ -307,16 +333,61 @@ function updateGestureUI(showToast) {
 }
 
 function bindAllEvents() {
+  
+  // Home Video Search (app uploaded videos only)
+  const searchInput = document.getElementById("home-video-search");
+  if (searchInput) {
+    searchInput.addEventListener("input", (e) => {
+      currentSearchQuery = e.target.value.trim().toLowerCase();
+      renderVideos(currentFilter);
+    });
+  }
+
+  // Custom 5s Intro Video Setting (requires Teacher Password)
+  const introRow = document.getElementById("custom-intro-setting-row");
+  const introFileInput = document.getElementById("custom-intro-file-input");
+  if (introRow && introFileInput) {
+    introRow.addEventListener("click", () => {
+      pendingAction = "SET_CUSTOM_INTRO";
+      openModal("password-modal");
+    });
+    introFileInput.addEventListener("change", (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      window._customIntroBlobUrl = URL.createObjectURL(f);
+      const status = document.getElementById("custom-intro-status");
+      if (status) status.textContent = "Custom 5s intro active: " + f.name;
+      alert("Custom 5s intro animation saved for this session!");
+    });
+  }
+
   document.getElementById("close-custom-picker-btn").addEventListener("click", () => closeModal("custom-picker-modal"));
 
   // 1. Google Sign-In
   document.getElementById("google-signin-btn").addEventListener("click", openGooglePicker);
   document.getElementById("close-picker-btn").addEventListener("click", () => closeModal("google-picker-modal"));
-  document.getElementById("confirm-gmail-btn").addEventListener("click", () => {
-    const email = document.getElementById("new-gmail-input").value.trim();
+  document.getElementById("confirm-gmail-btn").addEventListener("click", async () => {
+    const email = document.getElementById("new-gmail-input").value.trim().toLowerCase();
+    const pass = document.getElementById("new-gmail-pass").value;
+    const errEl = document.getElementById("gmail-auth-err");
+    if (errEl) errEl.classList.add("hidden");
     if (!email || !email.includes("@")) {
       alert("Please enter a valid Google Gmail address.");
       return;
+    }
+    if (!pass || pass.length < 4) {
+      alert("Please enter your account password.");
+      return;
+    }
+    const key = gmailKey(email);
+    const saved = typeof fbGet === "function" ? await fbGet("users/" + key) : null;
+    if (saved && saved.password && saved.password !== pass) {
+      if (errEl) errEl.classList.remove("hidden");
+      else alert("Invalid password for this Gmail account.");
+      return;
+    }
+    if (!saved && typeof fbPut === "function") {
+      await fbPut("users/" + key, { email, password: pass, createdAt: Date.now() });
     }
     selectGoogleAccount(email);
   });
@@ -402,6 +473,7 @@ function bindAllEvents() {
       closeModal("password-modal");
       if (pendingAction === "GO_LIVE") openModal("live-title-modal");
       if (pendingAction === "UPLOAD_VIDEO") openModal("upload-modal");
+      if (pendingAction === "SET_CUSTOM_INTRO") document.getElementById("custom-intro-file-input").click();
       if (pendingAction === "DELETE_VIDEO" && pendingDeleteId !== null) {
         await deleteVideoFromDB(pendingDeleteId);
         pendingDeleteId = null;
@@ -2976,7 +3048,10 @@ async function renderVideos(filter) {
     }
   });
 
-  const filtered = filter === "All" ? merged : merged.filter(v => v.subject === filter);
+  let filtered = filter === "All" ? merged : merged.filter(v => v.subject === filter);
+  if (currentSearchQuery) {
+    filtered = filtered.filter(v => String(v.title || "").toLowerCase().includes(currentSearchQuery) || String(v.subject || "").toLowerCase().includes(currentSearchQuery));
+  }
 
   if (!filtered.length) {
     container.innerHTML = `<p class="hint">No recorded lectures available yet.</p>`;
