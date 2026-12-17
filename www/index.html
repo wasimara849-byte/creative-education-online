@@ -1,719 +1,155 @@
 <!DOCTYPE html>
-<html lang="en-US">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <meta name="color-scheme" content="light dark" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Creative Education Online</title>
   <link rel="stylesheet" href="style.css" />
-  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
 </head>
 <body>
-
-  <!-- SCREEN 1: GOOGLE SIGN-IN & REGISTRATION -->
-  <section id="auth-screen" class="screen">
-    <div class="auth-card">
-      <img src="logo.svg" alt="Creative Education Online" class="auth-logo" />
-      <h1>Creative Education Online</h1>
-      <p class="subtitle">Interactive Live Classroom & Learning Portal</p>
-
-      <div id="google-login-step">
-        <button type="button" id="google-signin-btn" class="btn-google full-width">
-          <svg width="20" height="20" viewBox="0 0 48 48">
-            <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
-            <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
-            <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>
-            <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
-          </svg>
-          Sign in with Google
-        </button>
-
-        <div class="divider"><span>OR</span></div>
-
-        <button type="button" id="open-cam-transmitter-btn" class="btn-outline full-width">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
-          Link 2nd Phone as Teacher Camera
-        </button>
-      </div>
-
-      <form id="student-info-form" class="hidden">
-        <h3>Complete Your Profile</h3>
-        <p class="hint">Required so your name is visible to the teacher.</p>
-        <div class="field">
-          <label for="student-name">Full Name *</label>
-          <input type="text" id="student-name" placeholder="Enter your full name" required />
-        </div>
-        <div class="field">
-          <label for="student-roll">Roll Number *</label>
-          <input type="text" id="student-roll" placeholder="e.g. CEO-101" required />
-        </div>
-        <button type="submit" class="btn-primary full-width">Continue to Classroom</button>
-      </form>
+  <div id="ceo-3d-intro" class="ceo-intro-overlay hidden">
+    <video id="ceo-custom-intro-vid" class="hidden" playsinline style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;z-index:45;"></video>
+    <div class="ceo-intro-stage">
+      <div class="ceo-3d-card"><img src="logo.svg" alt="CEO" class="ceo-intro-logo" /></div>
     </div>
-  </section>
-
-  <!-- GOOGLE ACCOUNT PICKER MODAL -->
-  <div id="google-picker-modal" class="modal hidden">
-    <div class="modal-card">
-      <h3>Choose an account</h3>
-      <p class="hint">to continue to Creative Education Online</p>
-      <div id="saved-accounts-list" class="saved-accounts"></div>
-      <div class="field" style="margin-top:10px;">
-        <input type="email" id="new-gmail-input" placeholder="Enter Google Gmail (e.g. name@gmail.com)" />
-        <input type="password" id="new-gmail-pass" placeholder="Enter account password *" style="margin-top:8px;" />
+  </div>
+  <header id="main-top-bar" class="top-bar hidden">
+    <div class="brand-wrap"><img src="logo.svg" alt="Logo" class="top-logo" /><span>Creative Education Online</span></div>
+    <div class="top-actions">
+      <button type="button" id="go-live-btn" class="live-pill-btn">● GO LIVE</button>
+      <button type="button" id="settings-btn" class="icon-btn">⚙</button>
+    </div>
+  </header>
+  <main class="container">
+    <section id="login-view" class="view active">
+      <div class="card-box">
+        <h1>Creative Education Online</h1>
+        <p class="muted-sm">Sign in with Gmail & Password</p>
+        <input type="email" id="new-gmail-input" placeholder="Enter Google Gmail (name@gmail.com)" />
+        <input type="password" id="new-gmail-pass" placeholder="Enter account password" />
         <p id="gmail-auth-err" class="error-msg hidden">Invalid password for this Gmail account.</p>
-      </div>
-      <div class="modal-actions">
-        <button type="button" id="close-picker-btn" class="btn-outline">Cancel</button>
-        <button type="button" id="confirm-gmail-btn" class="btn-primary">Next</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- MAIN APPLICATION -->
-  <div id="main-app" class="hidden">
-
-    <!-- TOP BAR -->
-    <header id="main-top-bar" class="top-bar">
-      <div class="brand-inline">
-        <img src="logo.svg" alt="Logo" class="mini-logo-img" />
-        <span class="brand-name">Creative Education Online</span>
-      </div>
-      <div class="top-actions">
-        <button type="button" id="go-live-btn" class="btn-live"><span class="dot"></span> GO LIVE</button>
-        <button type="button" id="settings-btn" class="icon-btn" aria-label="Settings">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-        </button>
-      </div>
-    </header>
-
-    <!-- HOME VIEW -->
-    <main id="home-view" class="view active">
-      <div class="container">
-        <div id="active-lives-container" class="live-banners-stack"></div>
-
-        <div class="section-head">
-          <h2>Recorded Lectures</h2>
-          <div class="search-wrap" style="margin:10px 0;">
-            <input type="search" id="home-video-search" placeholder="Search uploaded videos..." style="width:100%;padding:10px 14px;border-radius:12px;border:1px solid var(--input-border);background:var(--card);color:var(--text);" />
-          </div>
-          <div class="tabs" id="subject-tabs">
-            <button type="button" class="tab active" data-filter="All">All</button>
-            <button type="button" class="tab" data-filter="Live Replay">Live Replays</button>
-            <button type="button" class="tab" data-filter="Mathematics">Mathematics</button>
-            <button type="button" class="tab" data-filter="Science">Science</button>
-            <button type="button" class="tab" data-filter="Physics">Physics</button>
-            <button type="button" class="tab" data-filter="Chemistry">Chemistry</button>
-            <button type="button" class="tab" data-filter="Biology">Biology</button>
-            <button type="button" class="tab" data-filter="History">History</button>
-            <button type="button" class="tab" data-filter="Geography">Geography</button>
-            <button type="button" class="tab" data-filter="Civics">Civics</button>
-            <button type="button" class="tab" data-filter="Economics">Economics</button>
-            <button type="button" class="tab" data-filter="English">English</button>
-            <button type="button" class="tab" data-filter="Hindi">Hindi</button>
-            <button type="button" class="tab" data-filter="Sanskrit">Sanskrit</button>
-            <button type="button" class="tab" data-filter="Computer">Computer</button>
-            <button type="button" class="tab" data-filter="General Knowledge">GK</button>
-          </div>
+        <div id="new-user-fields" class="hidden">
+          <input type="text" id="student-name-input" placeholder="Full Name (New User)" />
+          <input type="text" id="student-roll-input" placeholder="Roll Number (New User)" />
         </div>
-        <div id="video-list" class="video-grid"></div>
+        <button type="button" id="confirm-gmail-btn" class="btn-primary full-width">Continue</button>
       </div>
-    </main>
-
-    <!-- TEACHER LIVE STUDIO VIEW -->
-    <main id="teacher-live-view" class="view live-clean-view">
-      <div class="container">
-        <div class="live-bar">
-          <div class="live-status">
-            <span class="live-pill">LIVE</span>
-            <span id="live-uptime-badge" class="uptime-badge">00:00:00</span>
-            <span id="teacher-live-heading" class="role-label">Teacher Live Studio</span>
-          </div>
-          <button type="button" id="end-stream-btn" class="btn-end-course">End Stream</button>
-        </div>
-
-        <!-- VIEW MODE & CAM PRESET BAR -->
-        <div class="view-mode-bar">
-          <span class="vm-label">View:</span>
-          <button type="button" class="vm-btn active" data-vmode="both">Board + Cam</button>
-          <button type="button" class="vm-btn" data-vmode="board">Only Board</button>
-          <button type="button" class="vm-btn" data-vmode="cam">Only Cam</button>
-          <button type="button" id="btn-snap-cam-corner" class="vm-btn" title="Move Cam to Side Corner">Side Cam</button>
-        </div>
-
-        <div class="live-workspace">
-          <!-- SMART BOARD -->
-          <div class="board-section">
-            <div class="board-wrap">
-              <canvas id="whiteboard" width="1280" height="720"></canvas>
-              <input type="file" id="board-image-input" accept="image/*" class="hidden" />
-
-              <!-- Toolbar Row 1 -->
-              <div class="board-tools">
-                <div class="pen-colors">
-                  <button type="button" class="swatch active" data-color="#0a0a0a" style="background:#0a0a0a;" title="Black"></button>
-                  <button type="button" class="swatch" data-color="#ffffff" style="background:#ffffff;" title="White"></button>
-                  <button type="button" class="swatch" data-color="#0055ff" style="background:#0055ff;" title="Blue"></button>
-                  <button type="button" class="swatch" data-color="#e60023" style="background:#e60023;" title="Red"></button>
-                  <button type="button" class="swatch" data-color="#00a843" style="background:#00a843;" title="Green"></button>
-                  <button type="button" class="swatch" data-color="#eab308" style="background:#eab308;" title="Yellow"></button>
-                  <button type="button" class="swatch" data-color="#9333ea" style="background:#9333ea;" title="Purple"></button>
-                </div>
-
-                <div class="board-mini-actions">
-                  <button type="button" id="btn-select-resize" class="btn-ghost-sm">Adjust / Resize</button>
-                  <button type="button" id="btn-import-board-img" class="btn-ghost-sm">+ Image</button>
-                  <button type="button" id="btn-undo-board" class="btn-ghost-sm" title="Undo">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
-                  </button>
-                  <button type="button" id="btn-redo-board" class="btn-ghost-sm" title="Redo">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3L21 13"/></svg>
-                  </button>
-                  <button type="button" id="btn-prev-page" class="btn-ghost-sm">Prev</button>
-                  <span id="page-indicator" class="page-badge">1/1</span>
-                  <button type="button" id="btn-next-page" class="btn-ghost-sm">+Page</button>
-                </div>
-              </div>
-
-              <!-- Toolbar Row 2 -->
-              <div class="board-tools-secondary">
-                <button type="button" id="btn-pick-tool" class="btn-ghost-sm">Tool: Pen ▾</button>
-                <button type="button" id="btn-pick-shapes" class="btn-ghost-sm">All Shapes (30) ▾</button>
-                <button type="button" id="btn-pick-bg" class="btn-ghost-sm">Board Color: White ▾</button>
-                <button type="button" id="btn-pick-preset" class="btn-ghost-sm">Presets (18) ▾</button>
-                <button type="button" id="btn-delete-selected" class="btn-ghost-sm hidden" style="color:#dc2626;">Delete Item</button>
-                <button type="button" id="btn-export-board" class="btn-ghost-sm">Save Note</button>
-                <button type="button" id="clear-board-btn" class="btn-ghost-sm">Clear</button>
-              </div>
-            </div>
-
-            <!-- Teacher Controls -->
-            <div class="control-grid">
-              <button type="button" id="btn-2nd-cam">2nd Phone Cam</button>
-              <button type="button" id="btn-open-poll">Create Poll</button>
-              <button type="button" id="btn-quick-quiz">Quick Buzzer</button>
-              <button type="button" id="btn-student-cams">Student Cams</button>
-              <button type="button" id="btn-raise-hand-list">Raise Hands (<span id="hand-count">0</span>)</button>
-              <button type="button" id="btn-lock-chat">Lock Chat</button>
-            </div>
-          </div>
-
-          <!-- Teacher Side Panel -->
-          <div class="side-section">
-            <div id="student-cams-panel" class="card-box hidden">
-              <div class="poll-head">
-                <strong>Student Camera Control</strong>
-                <button type="button" id="close-student-cams" class="btn-ghost-sm">Close</button>
-              </div>
-              <div id="student-cams-list" class="student-cam-list">
-                <div class="empty-cam-state">None</div>
-              </div>
-            </div>
-
-            <div id="raise-hand-panel" class="card-box hidden">
-              <div class="poll-head">
-                <strong>Raised Hands Queue</strong>
-                <button type="button" id="close-raise-hands" class="btn-ghost-sm">Close</button>
-              </div>
-              <div id="raise-hand-list" class="student-cam-list">
-                <div class="empty-cam-state">None</div>
-              </div>
-            </div>
-
-            <div id="teacher-poll-box" class="card-box hidden">
-              <div class="poll-head">
-                <strong id="t-poll-question">Question</strong>
-                <span id="t-poll-timer" class="timer-pill">15s</span>
-              </div>
-              <div id="t-poll-options" class="poll-options"></div>
-            </div>
-
-            <div id="teacher-leaderboard-box" class="card-box hidden">
-              <h4>Top Fastest Responders</h4>
-              <ol id="t-leaderboard-list"></ol>
-            </div>
-
-            <div class="chat-box">
-              <div class="chat-head">Live Class Chat</div>
-              <div id="t-chat-messages" class="chat-messages"></div>
-              <form id="t-chat-form" class="chat-form">
-                <input type="text" id="t-chat-input" placeholder="Message students..." required />
-                <button type="submit" class="btn-primary">Send</button>
-              </form>
-            </div>
-          </div>
-        </div>
+    </section>
+    <section id="home-view" class="view">
+      <h2>Recorded Lectures</h2>
+      <input type="search" id="home-video-search" placeholder="Search uploaded videos..." />
+      <div class="tabs" id="subject-tabs">
+        <button type="button" class="tab active" data-filter="All">All</button>
+        <button type="button" class="tab" data-filter="Live Replay">Live Replays</button>
+        <button type="button" class="tab" data-filter="Mathematics">Mathematics</button>
+        <button type="button" class="tab" data-filter="Science">Science</button>
+        <button type="button" class="tab" data-filter="Physics">Physics</button>
+        <button type="button" class="tab" data-filter="Chemistry">Chemistry</button>
+        <button type="button" class="tab" data-filter="Biology">Biology</button>
+        <button type="button" class="tab" data-filter="History">History</button>
+        <button type="button" class="tab" data-filter="Geography">Geography</button>
+        <button type="button" class="tab" data-filter="Civics">Civics</button>
+        <button type="button" class="tab" data-filter="Economics">Economics</button>
+        <button type="button" class="tab" data-filter="English">English</button>
+        <button type="button" class="tab" data-filter="Hindi">Hindi</button>
+        <button type="button" class="tab" data-filter="Sanskrit">Sanskrit</button>
+        <button type="button" class="tab" data-filter="Computer">Computer</button>
+        <button type="button" class="tab" data-filter="General Knowledge">GK</button>
       </div>
-
-      <!-- TEACHER ADJUSTABLE FLOATING CAMERA (DRAG TO MOVE + DRAG CORNER TO RESIZE) -->
-      <div id="floating-teacher-cam" class="floating-cam">
-        <div class="cam-bar" id="cam-drag-handle">
-          <span id="cam-source-label">Teacher</span>
-          <div style="display:flex;gap:3px;">
-            <button type="button" id="toggle-cam-power-btn" class="cam-btn">Off</button>
-            <button type="button" id="hide-cam-btn" class="cam-btn">Hide</button>
-          </div>
-        </div>
-        <video id="teacher-video" autoplay playsinline muted></video>
-        <div id="teacher-cam-resize-handle" class="cam-resize-grip" title="Drag to resize camera">↘</div>
-      </div>
-      <button type="button" id="show-cam-btn" class="show-cam-pill hidden">Show Teacher Cam</button>
-    </main>
-
-    <!-- YOUTUBE-STYLE WATCH VIEW (SMART BOARD + SIDE FLOATING CAM + ALL MODES) -->
-    <main id="yt-watch-view" class="view live-clean-view">
+      <div id="video-grid" class="video-grid"></div>
+    </section>
+    <section id="yt-watch-view" class="view">
       <div class="yt-watch-shell">
-
-        <!-- Player Stage -->
-        <div id="yt-player-container" class="yt-player-wrap gesture-player">
-          <!-- Mode A: Live Smart Board Stage -->
-          <div id="yt-live-stage" class="yt-live-stage hidden">
-            <canvas id="student-board-canvas" width="1280" height="720" class="yt-board-stage"></canvas>
-          </div>
-
-          <!-- Mode B: Full-Screen Teacher Camera ("Only Cam" mode) -->
-          <div id="yt-cam-only-stage" class="yt-live-stage hidden">
-            <video id="yt-teacher-full-video" autoplay playsinline class="yt-rec-stage"></video>
-            <div id="yt-cam-waiting-msg" class="cam-waiting-overlay">Connecting Teacher Camera...</div>
-          </div>
-
-          <!-- Mode C: Recorded Video Stage -->
-          <video id="yt-recorded-video" playsinline preload="metadata" class="yt-rec-stage hidden"></video>
-
-          
-          <!-- 5-SECOND 3D AFTER EFFECTS STYLE INTRO ANIMATION -->
-          <div id="ceo-3d-intro" class="ceo-intro-overlay hidden">
-            <video id="ceo-custom-intro-vid" class="hidden" playsinline style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;z-index:45;"></video>
-            <div class="ceo-intro-stage">
-              <div class="ceo-3d-card">
-                <img src="logo.svg" alt="Creative Education Online" class="ceo-intro-logo" />
-                <div class="ceo-intro-sweep"></div>
-              </div>
-              <div class="ceo-intro-title">CREATIVE EDUCATION <span>ONLINE</span></div>
-              <div class="ceo-intro-bar"><div class="ceo-intro-bar-fill"></div></div>
-            </div>
-          </div>
-
-          <!-- Center Play/Pause Button -->
-          <button type="button" id="yt-center-play-btn" class="yt-center-play hidden" aria-label="Play or Pause">
-            <svg id="yt-center-play-icon" width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
-          </button>
-
-          <!-- Touch Lock Overlay -->
-          <div id="yt-lock-overlay" class="yt-lock-overlay hidden">
-            <button type="button" id="yt-unlock-btn" class="yt-unlock-pill">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>
-              Tap to Unlock Screen
-            </button>
-          </div>
-
-          <!-- Gesture HUD -->
-          <div id="yt-gesture-hud" class="gesture-hud hidden"></div>
-          <div id="yt-speed-pill" class="speed-pill hidden">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-            2x Speed
-          </div>
-
-          <!-- Bottom Player Controls + Slow-Motion All-Color Fade Timeline -->
+        <div id="yt-player-container" class="gesture-player">
+          <video id="yt-recorded-video" playsinline controls></video>
+          <button type="button" id="yt-center-play-btn" class="yt-center-play">▶</button>
           <div id="yt-player-chrome" class="yt-player-chrome">
-            <div id="yt-timeline-wrap" class="yt-timeline-wrap">
-              <div class="yt-timeline-track">
-                <div id="yt-timeline-fill" class="yt-timeline-rainbow-fill"></div>
-              </div>
-              <div id="yt-timeline-thumb" class="yt-timeline-thumb"></div>
-            </div>
-
-            <div class="yt-controls-row">
-              <div class="yt-controls-left">
-                <button type="button" id="yt-mini-play-btn" class="yt-icon-ctrl hidden" aria-label="Play Pause">
-                  <svg id="yt-mini-play-icon" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
-                </button>
-                <span id="yt-live-badge" class="yt-live-indicator"><span class="yt-red-dot"></span> LIVE</span>
-                <span id="yt-time-display" class="yt-time-text hidden">0:00 / 0:00</span>
-                <span id="yt-player-gesture-tag" class="mini-gesture-green">Gesture: ON</span>
-              </div>
-
-              <div class="yt-controls-right">
-                <button type="button" id="yt-playback-gear-btn" class="yt-icon-ctrl" aria-label="Playback Settings">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-                </button>
-                <button type="button" id="yt-fs-btn" class="yt-icon-ctrl" aria-label="Full Screen">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
-                </button>
-              </div>
-            </div>
-          </div>
-
-          
-        </div>
-
-        <!-- TECHNO GAMERZ STYLE SIDE FLOATING TEACHER CAM (DRAGGABLE, RESIZABLE & HIDEABLE) -->
-        <div id="student-floating-cam" class="floating-cam student-mini-pip hidden">
-          <div class="cam-bar" id="student-cam-drag-handle">
-            <span>Teacher</span>
-            <button type="button" id="student-hide-cam-btn" class="cam-btn">Hide</button>
-          </div>
-          <video id="student-face-video" autoplay playsinline></video>
-          <div id="student-cam-resize-handle" class="cam-resize-grip" title="Drag to resize">↘</div>
-        </div>
-        <button type="button" id="student-show-cam-pill" class="show-cam-pill hidden">Show Teacher Cam</button>
-
-        <!-- YouTube Video Title & Channel Header -->
-        <div class="yt-info-section">
-          <h2 id="yt-watch-title" class="yt-video-title">Sony Mam Live</h2>
-          <p id="yt-watch-meta" class="yt-meta-line">Creative Education Online • Live Stream</p>
-          <div id="yt-stats-bar" class="yt-stats-bar">
-            <span><strong id="stat-views">0</strong> Views</span>
-            <span>•</span>
-            <span><strong id="stat-likes">0</strong> Likes</span>
-            <span>•</span>
-            <span><strong id="stat-comments">0</strong> Comments</span>
-          </div>
-
-          <div class="yt-channel-row">
-            <div class="yt-channel-left">
-              <img src="logo.svg" alt="Channel" class="yt-avatar" />
-              <div>
-                <strong>Creative Education Online</strong>
-                <span class="yt-sub-text">Official Educator</span>
-              </div>
-            </div>
-            <button type="button" id="yt-back-home-btn" class="yt-leave-btn">Back to Home</button>
-          </div>
-
-          <div class="yt-pills-row">
-            <button type="button" id="yt-like-btn" class="yt-pill">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/></svg>
-              <span id="yt-like-count">Like</span>
-            </button>
-
-            <button type="button" id="yt-cam-pill-btn" class="yt-pill">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
-              <span>Teacher Cam</span>
-            </button>
-
-            <button type="button" id="yt-hand-pill-btn" class="yt-pill">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 11V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v0"/><path d="M14 10V4a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg>
-              <span>Raise Hand</span>
-            </button>
-
-            <button type="button" id="yt-bookmark-pill-btn" class="yt-pill hidden">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
-              <span>Bookmark</span>
-            </button>
-
-            <button type="button" id="yt-chat-pill-btn" class="yt-pill">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-              <span>Live Chat</span>
-            </button>
+            <button type="button" id="yt-back-home-btn" class="yt-icon-ctrl">←</button>
+            <span id="yt-time-label">0:00 / 0:00</span>
+            <button type="button" id="yt-open-settings-btn" class="yt-icon-ctrl">⚙</button>
+            <button type="button" id="yt-fullscreen-btn" class="yt-icon-ctrl">⛶</button>
           </div>
         </div>
-
-        <div id="yt-bookmarks-bar" class="yt-bookmarks-row hidden"></div>
-
-        <!-- Active Poll & Top-X Leaderboard -->
-        <div id="student-poll-box" class="yt-card hidden">
-          <div class="poll-head">
-            <strong id="s-poll-question">Question</strong>
-            <span id="s-poll-timer" class="timer-pill">15s</span>
+        <h2 id="yt-watch-title"></h2>
+        <p id="yt-watch-meta" class="muted-sm"></p>
+        <div class="yt-stats-bar">
+          <span><strong id="stat-views">0</strong> Views</span> •
+          <span><strong id="stat-likes">0</strong> Likes</span> •
+          <span><strong id="stat-comments">0</strong> Comments</span>
+        </div>
+        <div class="action-row">
+          <button type="button" id="yt-like-btn" class="yt-pill">👍 <span id="yt-like-count">Like</span></button>
+          <button type="button" id="yt-back-home-btn-2" class="btn-ghost-sm">Back to Home</button>
+        </div>
+        <div class="card-box">
+          <h3>Class Comments</h3>
+          <div id="comments-list"></div>
+          <div class="chat-send-row">
+            <input type="text" id="comment-input" placeholder="Write a comment..." />
+            <button type="button" id="comment-send-btn" class="btn-primary">Send</button>
           </div>
-          <div id="s-poll-options" class="poll-options"></div>
         </div>
-
-        <div id="student-leaderboard-box" class="yt-card hidden">
-          <h4>Top Fastest Responders</h4>
-          <ol id="s-leaderboard-list"></ol>
-        </div>
-
-        <!-- Live Chat / Comments -->
-        <div class="yt-chat-section">
-          <div class="yt-chat-header">
-            <strong id="yt-chat-heading">Live chat</strong>
-            <span class="muted-sm">Interactive feed</span>
-          </div>
-          <div id="s-chat-messages" class="yt-chat-feed"></div>
-          <form id="s-chat-form" class="yt-chat-input-row">
-            <input type="text" id="s-chat-input" placeholder="Say something..." required />
-            <button type="submit" class="yt-send-btn" aria-label="Send">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
-            </button>
-          </form>
-        </div>
-
-        <!-- Up Next Recorded Videos -->
-        <div id="yt-up-next-section" class="hidden" style="margin-top:16px;">
-          <h3 style="font-size:15px;margin-bottom:10px;">Up Next Lectures</h3>
-          <div id="yt-up-next-list" class="video-grid"></div>
-        </div>
-
+        <h3>Suggested App Videos</h3>
+        <div id="suggested-videos" class="video-grid"></div>
       </div>
-    </main>
-
-    <!-- PROFILE VIEW -->
-    <main id="profile-view" class="view">
-      <div class="container">
-        <div class="profile-card">
-          <div class="avatar" id="profile-avatar">S</div>
-          <h2 id="profile-name">Student Name</h2>
-          <p id="profile-email" class="muted">student@gmail.com</p>
-          <div class="meta-list">
-            <div class="meta-row"><span>Roll Number</span><strong id="profile-roll">-</strong></div>
-            <div class="meta-row"><span>Online Classroom</span><strong>Connected</strong></div>
-          </div>
-          <button type="button" id="profile-open-settings-btn" class="btn-primary full-width" style="margin-top:16px;">Open Settings</button>
-          <button type="button" id="logout-btn" class="btn-outline full-width" style="margin-top:20px;">Sign Out</button>
-        </div>
+    </section>
+    <section id="teacher-live-view" class="view">
+      <div class="card-box">
+        <h2>Live Classroom</h2>
+        <video id="local-live-video" autoplay playsinline muted></video>
+        <button type="button" id="end-live-btn" class="btn-danger">End Stream</button>
       </div>
-    </main>
-
-    <!-- SETTINGS VIEW -->
-    <main id="settings-view" class="view">
-      <div class="container">
+    </section>
+    <section id="profile-view" class="view">
+      <div class="card-box">
+        <h2>Student Profile</h2>
+        <p id="profile-name"></p><p id="profile-roll"></p><p id="profile-email"></p>
+        <button type="button" id="profile-open-settings-btn" class="btn-primary full-width">Open Settings</button>
+        <button type="button" id="logout-btn" class="btn-ghost-sm full-width">Logout</button>
+      </div>
+    </section>
+    <section id="settings-view" class="view">
+      <div class="card-box">
         <h2>Settings</h2>
-        <div id="gesture-feedback-banner" class="feedback-banner hidden"></div>
-        <div class="settings-stack">
-          <div class="setting-row" id="contact-wa-row">
-            <div>
-              <strong>Contact Teacher</strong>
-              <p class="muted-sm">Direct help on WhatsApp</p>
-            </div>
-            <span class="wa-btn">WhatsApp</span>
-          </div>
-
-          <div class="setting-row" id="gesture-toggle-row">
-            <div>
-              <strong>Gesture Video Player</strong>
-              <p class="muted-sm" id="gesture-sub-desc">ON: Hold for 2x Speed, Double-Tap Seek, Brightness & Volume</p>
-            </div>
-            <button type="button" id="gesture-toggle-btn" class="status-badge-green">Active</button>
-          </div>
-
-          <div class="setting-row" id="custom-intro-setting-row">
-            <div>
-              <strong>Custom 10s Intro Animation</strong>
-              <p class="muted-sm" id="custom-intro-status">Supports up to 10s intro video (Password required)</p>
-            </div>
-            <span class="btn-ghost-sm">Set Video</span>
-          </div>
-          <input type="file" id="custom-intro-file-input" accept="video/*" class="hidden" />
-          <div class="setting-row" id="change-pass-row">
-            <div>
-              <strong>Change Teacher Password</strong>
-              <p class="muted-sm">Update instructor security passcode</p>
-            </div>
-            <span class="btn-ghost-sm">Update</span>
-          </div>
+        <div class="setting-row" id="custom-intro-setting-row">
+          <div><strong>Custom 10s Intro Animation</strong><p class="muted-sm" id="custom-intro-status">Supports up to 10s intro video (Password required)</p></div>
+          <span class="btn-ghost-sm">Set Video</span>
         </div>
+        <input type="file" id="custom-intro-file-input" accept="video/*" class="hidden" />
       </div>
-    </main>
-
-    <!-- BOTTOM NAVIGATION -->
-    <nav id="main-bottom-nav" class="bottom-nav liquid-glass-nav">
-      <div class="nav-pill-slider" id="nav-pill-slider"></div>
-      <button type="button" id="nav-home" class="nav-item active" data-idx="0">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
-        <span>Home</span>
-      </button>
-
-      <button type="button" id="nav-search-btn" class="nav-item" data-idx="1" aria-label="Search Videos">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-        <span>Search</span>
-      </button>
-
-      <button type="button" id="upload-video-btn" class="nav-item upload-btn" data-idx="2">
-        <span class="plus-badge">+</span>
-        <span>Upload</span>
-      </button>
-
-      <button type="button" id="nav-profile" class="nav-item" data-idx="3">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-        <span>Profile</span>
-      </button>
-    </nav>
-  </div>
-
-  <!-- CUSTOM PASSWORD-STYLE OPTION PICKER MODAL -->
-  <div id="custom-picker-modal" class="modal hidden">
-    <div class="modal-card">
-      <h3 id="picker-modal-title">Select Option</h3>
-      <p id="picker-modal-hint" class="hint">Tap an option below to apply.</p>
-      <div id="picker-options-list" class="picker-options-stack"></div>
-      <div class="modal-actions">
-        <button type="button" id="close-custom-picker-btn" class="btn-outline full-width">Cancel</button>
-      </div>
+    </section>
+  </main>
+  <div id="yt-settings-backdrop" class="modal hidden">
+    <div id="yt-settings-sheet" class="yt-settings-sheet-fixed">
+      <div class="yt-sheet-head"><strong>Playback Settings</strong><button type="button" id="yt-close-sheet-btn" class="btn-ghost-sm">Done</button></div>
+      <div class="yt-sheet-row"><span>Aspect Ratio (16:9 / 1:1)</span><button type="button" id="yt-aspect-btn" class="btn-ghost-sm">16:9 Fit ▾</button></div>
+      <div class="yt-sheet-row"><span>Video Quality</span><button type="button" id="yt-quality-btn" class="btn-ghost-sm">Detecting... ▾</button></div>
+      <div class="yt-sheet-row"><span>Loop Video</span><button type="button" id="yt-loop-toggle" class="btn-ghost-sm">Off</button></div>
     </div>
   </div>
-
-  <!-- MODAL: PASSWORD VERIFICATION -->
-  <div id="password-modal" class="modal hidden">
-    <div class="modal-card">
-      <h3>Teacher Verification</h3>
-      <p class="hint">Enter teacher password to continue.</p>
-      <input type="password" id="teacher-pass-input" placeholder="Enter password" />
-      <p id="pass-error" class="error-msg hidden">Incorrect password. Try again.</p>
-      <div class="modal-actions">
-        <button type="button" id="cancel-pass-btn" class="btn-outline">Cancel</button>
-        <button type="button" id="verify-pass-btn" class="btn-primary">Verify</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- MODAL: START LIVE SETUP -->
-  <div id="live-title-modal" class="modal hidden">
-    <div class="modal-card">
-      <h3>Start Live Stream</h3>
-      <p class="hint">Supports continuous 24-hour live streaming & recording:</p>
-      <div class="field">
-        <label for="custom-live-title-input">Live Title *</label>
-        <input type="text" id="custom-live-title-input" value="Sony Mam Live" placeholder="e.g. Sony Mam Live" required />
-      </div>
-      <div class="field">
-        <label for="live-thumb-input">Live Thumbnail Image (Optional)</label>
-        <input type="file" id="live-thumb-input" accept="image/*" />
-      </div>
-      <img id="live-thumb-preview" class="thumb-preview hidden" alt="Live Thumbnail Preview" />
-      <div class="modal-actions">
-        <button type="button" id="cancel-live-title-btn" class="btn-outline">Cancel</button>
-        <button type="button" id="confirm-go-live-btn" class="btn-primary">Go Live Now</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- MODAL: END STREAM CONFIRMATION -->
-  <div id="end-stream-modal" class="modal hidden">
-    <div class="modal-card">
-      <h3>End Stream</h3>
-      <p class="hint">Are you sure you want to end this live stream? The recording will be saved and published for all students.</p>
-      <div class="modal-actions">
-        <button type="button" id="cancel-end-no-btn" class="btn-outline">No</button>
-        <button type="button" id="confirm-end-yes-btn" class="btn-danger-solid">Yes</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- MODAL: UPLOAD VIDEO -->
   <div id="upload-modal" class="modal hidden">
     <div class="modal-card">
-      <h3>Upload Video Lecture</h3>
-      <p class="hint">Supports long lectures up to 24 hours.</p>
-      <div class="field">
-        <label for="vid-title">Lecture Title *</label>
-        <input type="text" id="vid-title" placeholder="Enter lecture title" required />
-      </div>
-      <div class="field">
-        <label>Subject *</label>
-        <button type="button" id="btn-pick-upload-subject" class="picker-trigger-btn">
-          <span id="upload-subject-label">Mathematics</span>
-          <span>▾</span>
-        </button>
-      </div>
-      <div class="field">
-        <label for="vid-thumb">Thumbnail Image (Optional)</label>
-        <input type="file" id="vid-thumb" accept="image/*" />
-      </div>
-      <img id="vid-thumb-preview" class="thumb-preview hidden" alt="Video Thumbnail Preview" />
-      <div class="field">
-        <label for="vid-file">Video File *</label>
-        <input type="file" id="vid-file" accept="video/*" required />
-      </div>
-      <div class="modal-actions">
-        <button type="button" id="cancel-upload-btn" class="btn-outline">Cancel</button>
-        <button type="button" id="confirm-upload-btn" class="btn-primary">Publish Video</button>
-      </div>
+      <h3>Upload Lecture</h3>
+      <input type="text" id="upload-title-input" placeholder="Video title" />
+      <select id="upload-subject-select"></select>
+      <input type="file" id="upload-file-input" accept="video/*" />
+      <div class="action-row"><button type="button" id="submit-upload-btn" class="btn-primary">Publish</button><button type="button" id="close-upload-btn" class="btn-ghost-sm">Cancel</button></div>
     </div>
   </div>
-
-  <!-- MODAL: CREATE CUSTOM POLL -->
-  <div id="poll-modal" class="modal hidden">
+  <div id="password-modal" class="modal hidden">
     <div class="modal-card">
-      <h3>Create Custom Poll</h3>
-      <input type="text" id="poll-q" placeholder="Enter question" />
-      <input type="text" id="poll-a" placeholder="Option A" />
-      <input type="text" id="poll-b" placeholder="Option B" />
-      <input type="text" id="poll-c" placeholder="Option C" />
-      <input type="text" id="poll-d" placeholder="Option D" />
-      <div class="field">
-        <label>Correct Answer *</label>
-        <button type="button" id="btn-pick-poll-correct" class="picker-trigger-btn">
-          <span id="poll-correct-label">Correct Answer: Option A</span>
-          <span>▾</span>
-        </button>
-      </div>
-      <input type="number" id="poll-sec" value="15" min="5" max="120" placeholder="Seconds" />
-      <div class="modal-actions">
-        <button type="button" id="cancel-poll-btn" class="btn-outline">Cancel</button>
-        <button type="button" id="launch-poll-btn" class="btn-primary">Launch Poll</button>
-      </div>
+      <h3>Enter Teacher Password</h3>
+      <input type="password" id="teacher-pass-input" placeholder="Password" />
+      <div class="action-row"><button type="button" id="confirm-pass-btn" class="btn-primary">Unlock</button><button type="button" id="cancel-pass-btn" class="btn-ghost-sm">Cancel</button></div>
     </div>
   </div>
-
-  <!-- MODAL: 2ND MOBILE CAMERA PAIR -->
-  <div id="cam-pair-modal" class="modal hidden">
-    <div class="modal-card">
-      <h3>2nd Mobile Camera Link</h3>
-      <div id="host-pair-section">
-        <p class="hint">Open this app on your 2nd phone, tap <strong>Link 2nd Phone as Teacher Camera</strong>, and enter this code:</p>
-        <div class="pair-code-box" id="host-pair-code">----</div>
-        <p class="hint" id="host-pair-status">Waiting for 2nd phone to connect...</p>
-      </div>
-      <div class="divider"><span>OR SEND THIS PHONE'S CAMERA</span></div>
-      <input type="text" id="remote-pair-input" placeholder="Enter 4-digit Smart Board code" maxlength="4" />
-      <p id="remote-cam-status" class="hint"></p>
-      <div class="modal-actions">
-        <button type="button" id="close-pair-modal-btn" class="btn-outline">Close</button>
-        <button type="button" id="start-remote-cam-btn" class="btn-primary">Connect Camera</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- MODAL: CHANGE TEACHER PASSWORD -->
-  <div id="change-pass-modal" class="modal hidden">
-    <div class="modal-card">
-      <h3>Change Teacher Password</h3>
-      <input type="password" id="old-pass-input" placeholder="Current password" />
-      <input type="password" id="new-pass-input" placeholder="New password" />
-      <div class="modal-actions">
-        <button type="button" id="cancel-chg-pass-btn" class="btn-outline">Cancel</button>
-        <button type="button" id="save-chg-pass-btn" class="btn-primary">Save</button>
-      </div>
-    </div>
-  </div>
-
+  <nav id="main-bottom-nav" class="bottom-nav liquid-glass-nav hidden">
+    <div class="nav-pill-slider" id="nav-pill-slider"></div>
+    <button type="button" id="nav-home" class="nav-item active" data-idx="0"><span>Home</span></button>
+    <button type="button" id="nav-search-btn" class="nav-item" data-idx="1"><span>Search</span></button>
+    <button type="button" id="upload-video-btn" class="nav-item upload-btn" data-idx="2"><span class="plus-badge">+</span><span>Upload</span></button>
+    <button type="button" id="nav-profile" class="nav-item" data-idx="3"><span>Profile</span></button>
+  </nav>
   <script src="app.js"></script>
-
-  <!-- FULLSCREEN BOTTOM-SHEET PLAYBACK SETTINGS (NEVER CUTS OFF) -->
-  <div id="yt-settings-backdrop" class="modal hidden" style="z-index:10050;align-items:flex-end;padding:0;">
-    <div id="yt-settings-sheet" class="yt-settings-sheet-fixed">
-      <div class="yt-sheet-head">
-        <strong>Playback Settings</strong>
-        <button type="button" id="yt-close-sheet-btn" class="btn-ghost-sm">Done</button>
-      </div>
-      <div class="yt-sheet-row">
-        <span>Aspect Ratio</span>
-        <button type="button" id="yt-aspect-btn" class="btn-ghost-sm">16:9 Wide ▾</button>
-      </div>
-      <div class="yt-sheet-row">
-        <span>Playback Speed</span>
-        <button type="button" id="yt-speed-btn" class="btn-ghost-sm">1x Normal ▾</button>
-      </div>
-      <div class="yt-sheet-row">
-        <span>Video Quality</span>
-        <button type="button" id="yt-quality-btn" class="btn-ghost-sm">Detecting...</button>
-      </div>
-      <div class="yt-sheet-row">
-        <span>Loop Video</span>
-        <button type="button" id="yt-loop-toggle" class="btn-ghost-sm">Off</button>
-      </div>
-      <div class="yt-sheet-row">
-        <span>150% Vocal Audio Boost</span>
-        <button type="button" id="yt-boost-toggle" class="btn-ghost-sm">Off</button>
-      </div>
-      <div class="yt-sheet-row">
-        <span>Screen Touch Lock</span>
-        <button type="button" id="yt-lock-screen-btn" class="btn-ghost-sm">Lock</button>
-      </div>
-    </div>
-  </div>
-
 </body>
 </html>
