@@ -389,6 +389,7 @@ function bindAllEvents() {
     closeModal("upload-modal");
     switchView("home-view", "nav-home");
     renderVideos(currentFilter);
+    broadcastCatalogUpdate();
   });
 
   // End Stream
@@ -899,6 +900,11 @@ function enterMainApp() {
   document.getElementById("profile-avatar").textContent = currentUser.name[0].toUpperCase();
   startCatalogHostNode();
   discoverAllLiveRoomsAndCatalog();
+  setInterval(() => {
+    if (document.getElementById("home-view").classList.contains("active")) {
+      discoverAllLiveRoomsAndCatalog();
+    }
+  }, 8000);
 }
 
 function switchView(viewId, navId) {
@@ -966,10 +972,35 @@ function claimFreeLiveSlot() {
   });
 }
 
+
+let activeCatalogConns = [];
+function broadcastCatalogUpdate() {
+  getAllVideosFromDB().then(localVids => {
+    const metaList = localVids.map(v => ({
+      id: v.id,
+      title: v.title,
+      subject: v.subject,
+      thumb: v.thumb || null,
+      duration: v.duration || 0,
+      date: v.date,
+      isRemote: true
+    }));
+    activeCatalogConns.forEach(c => {
+      if (c && c.open) {
+        c.send({ type: "CATALOG_LIST", items: metaList });
+      }
+    });
+    if (typeof broadcastToStudents === "function") {
+      broadcastToStudents({ type: "CATALOG_LIST", items: metaList });
+    }
+  });
+}
+
 function startCatalogHostNode() {
   if (typeof Peer === "undefined" || catalogPeer) return;
   catalogPeer = new Peer("ceo-catalog-host", PEER_CONFIG);
   catalogPeer.on("connection", (conn) => {
+    activeCatalogConns.push(conn);
     conn.on("data", async (data) => {
       if (data.type === "GET_CATALOG") {
         const localVids = await getAllVideosFromDB();
@@ -1276,6 +1307,7 @@ function joinLiveAsStudent(targetRoomId) {
     conn.on("data", (data) => {
       if (data.type === "CHAT") appendChatMessage(data.sender, data.text, false);
       if (data.type === "CHAT_LOCK") chatLocked = data.locked;
+      if (data.type === "CATALOG_LIST") { remoteVideoCatalog = data.items || []; renderVideos(currentFilter); }
       if (data.type === "POLL_START") renderStudentPoll(data.poll);
       if (data.type === "POLL_END") renderLeaderboardFromHost(data.results);
       if (data.type === "TOGGLE_MY_CAM") handleStudentCamPermission(data.camOn, targetRoomId);
