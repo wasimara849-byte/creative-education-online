@@ -387,3 +387,87 @@ h2 { font-size: 20px; font-weight: 700; letter-spacing: -0.3px; }
 
 .yt-center-play { transition: opacity 0.25s ease; }
 .yt-center-play.controls-hidden { opacity: 0 !important; pointer-events: none !important; }
+
+
+/* ===== DURATION BADGE ON THUMBNAILS ===== */
+.vid-duration-badge {
+  position: absolute; bottom: 8px; right: 8px;
+  background: rgba(0,0,0,0.82); color: #ffffff;
+  font-size: 11px; font-weight: 700; padding: 3px 7px;
+  border-radius: 6px; font-variant-numeric: tabular-nums;
+  backdrop-filter: blur(6px); z-index: 4;
+}
+
+/* ===== APPLE LIQUID GLASS FLOATING CAPSULE NAV (CHAT-BOX PILL SHAPE) ===== */
+.liquid-glass-nav {
+  position: fixed !important;
+  bottom: 14px !important;
+  left: 50% !important;
+  right: auto !important;
+  transform: translateX(-50%) !important;
+  width: min(92vw, 440px) !important;
+  height: 62px !important;
+  border-radius: 999px !important;
+  background: rgba(255, 255, 255, 0.72) !important;
+  backdrop-filter: blur(22px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(180%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.55) !important;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.6) !important;
+  padding: 0 8px !important;
+  display: flex !important;
+  justify-content: space-around !important;
+  align-items: center !important;
+  z-index: 200 !important;
+}
+@media (prefers-color-scheme: dark) {
+  .liquid-glass-nav {
+    background: rgba(18, 18, 22, 0.68) !important;
+    border: 1px solid rgba(255, 255, 255, 0.16) !important;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.12) !important;
+  }
+}
+.nav-pill-slider {
+  position: absolute;
+  top: 6px; bottom: 6px; left: 8px;
+  width: calc((100% - 16px) / 4);
+  border-radius: 999px;
+  background: rgba(10, 10, 10, 0.09);
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+  z-index: 0;
+}
+@media (prefers-color-scheme: dark) {
+  .nav-pill-slider { background: rgba(255, 255, 255, 0.14); }
+}
+.liquid-glass-nav .nav-item {
+  position: relative; z-index: 1; flex: 1; height: 50px;
+  border-radius: 999px; transition: transform 0.2s ease, color 0.2s ease;
+}
+.liquid-glass-nav .nav-item:active { transform: scale(0.92); }
+
+/* ===== SMOOTH SLIDE ANIMATION FOR ALL VIEWS, MODALS & CARDS ===== */
+@keyframes smoothSlideUp {
+  from { opacity: 0; transform: translateY(18px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.view.active { animation: smoothSlideUp 0.28s cubic-bezier(0.22, 1, 0.36, 1); }
+.modal-card, .yt-settings-sheet-fixed { animation: smoothSlideUp 0.26s cubic-bezier(0.22, 1, 0.36, 1); }
+.modal-card, .card-box, .video-card, .setting-row {
+  border-radius: 22px !important;
+  backdrop-filter: blur(14px);
+}
+
+/* Fix Fullscreen Button Touch Responsiveness */
+.gesture-player.is-fullscreen .yt-player-chrome,
+.gesture-player.is-fullscreen .yt-icon-ctrl,
+.gesture-player.is-fullscreen .yt-timeline-wrap {
+  pointer-events: auto !important;
+  touch-action: manipulation !important;
+  z-index: 99999 !important;
+}
+
+/* Cross-Device TV / Desktop / Tablet Compatibility */
+@media (min-width: 1280px) {
+  .container { max-width: 1320px; }
+  .video-grid { grid-template-columns: repeat(4, 1fr); }
+}

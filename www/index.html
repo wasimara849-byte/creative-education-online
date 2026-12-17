@@ -102,6 +102,18 @@
             <button type="button" class="tab" data-filter="Live Replay">Live Replays</button>
             <button type="button" class="tab" data-filter="Mathematics">Mathematics</button>
             <button type="button" class="tab" data-filter="Science">Science</button>
+            <button type="button" class="tab" data-filter="Physics">Physics</button>
+            <button type="button" class="tab" data-filter="Chemistry">Chemistry</button>
+            <button type="button" class="tab" data-filter="Biology">Biology</button>
+            <button type="button" class="tab" data-filter="History">History</button>
+            <button type="button" class="tab" data-filter="Geography">Geography</button>
+            <button type="button" class="tab" data-filter="Civics">Civics</button>
+            <button type="button" class="tab" data-filter="Economics">Economics</button>
+            <button type="button" class="tab" data-filter="English">English</button>
+            <button type="button" class="tab" data-filter="Hindi">Hindi</button>
+            <button type="button" class="tab" data-filter="Sanskrit">Sanskrit</button>
+            <button type="button" class="tab" data-filter="Computer">Computer</button>
+            <button type="button" class="tab" data-filter="General Knowledge">GK</button>
           </div>
         </div>
         <div id="video-list" class="video-grid"></div>
@@ -477,8 +489,8 @@
 
           <div class="setting-row" id="custom-intro-setting-row">
             <div>
-              <strong>Custom 5s Intro Animation</strong>
-              <p class="muted-sm" id="custom-intro-status">Default 3D intro active (Password required)</p>
+              <strong>Custom 10s Intro Animation</strong>
+              <p class="muted-sm" id="custom-intro-status">Supports up to 10s intro video (Password required)</p>
             </div>
             <span class="btn-ghost-sm">Set Video</span>
           </div>
@@ -495,18 +507,24 @@
     </main>
 
     <!-- BOTTOM NAVIGATION -->
-    <nav id="main-bottom-nav" class="bottom-nav">
-      <button type="button" id="nav-home" class="nav-item active">
+    <nav id="main-bottom-nav" class="bottom-nav liquid-glass-nav">
+      <div class="nav-pill-slider" id="nav-pill-slider"></div>
+      <button type="button" id="nav-home" class="nav-item active" data-idx="0">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
         <span>Home</span>
       </button>
 
-      <button type="button" id="upload-video-btn" class="nav-item upload-btn">
-        <span class="plus-badge">+</span>
-        <span>Upload Video</span>
+      <button type="button" id="nav-search-btn" class="nav-item" data-idx="1" aria-label="Search Videos">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <span>Search</span>
       </button>
 
-      <button type="button" id="nav-profile" class="nav-item">
+      <button type="button" id="upload-video-btn" class="nav-item upload-btn" data-idx="2">
+        <span class="plus-badge">+</span>
+        <span>Upload</span>
+      </button>
+
+      <button type="button" id="nav-profile" class="nav-item" data-idx="3">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
         <span>Profile</span>
       </button>

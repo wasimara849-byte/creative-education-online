@@ -1,4 +1,69 @@
 
+const ALL_SUBJECTS = [
+  "Mathematics", "Science", "Physics", "Chemistry", "Biology",
+  "History", "Geography", "Civics", "Economics",
+  "English", "Hindi", "Sanskrit", "Computer",
+  "General Knowledge", "Live Replay"
+];
+
+function slideNavIndicator(idx) {
+  const slider = document.getElementById("nav-pill-slider");
+  if (slider) slider.style.transform = `translateX(${idx * 100}%)`;
+}
+
+// Save & Load Custom 10s Intro persistently in IndexedDB (survives app restart!)
+function saveIntroBlobToDB(blob) {
+  return new Promise((resolve) => {
+    if (!db) return resolve(false);
+    const tx = db.transaction("videos", "readwrite");
+    tx.objectStore("videos").put({ id: 999999, isIntro: true, blob });
+    tx.oncomplete = () => resolve(true);
+    tx.onerror = () => resolve(false);
+  });
+}
+
+function loadIntroBlobFromDB() {
+  return new Promise((resolve) => {
+    if (!db) return resolve(null);
+    const tx = db.transaction("videos", "readonly");
+    const req = tx.objectStore("videos").get(999999);
+    req.onsuccess = () => resolve(req.result && req.result.blob ? req.result.blob : null);
+    req.onerror = () => resolve(null);
+  });
+}
+
+// Hardware Back Button Support (Prevents closing the whole app!)
+window.addEventListener("popstate", () => {
+  const watchView = document.getElementById("yt-watch-view");
+  const liveView = document.getElementById("teacher-live-view");
+  const settingsView = document.getElementById("settings-view");
+  const profileView = document.getElementById("profile-view");
+  const ytContainer = document.getElementById("yt-player-container");
+
+  if (ytContainer && ytContainer.classList.contains("is-fullscreen")) {
+    ytContainer.classList.remove("is-fullscreen");
+    if (typeof setNativeLandscape === "function") setNativeLandscape(false);
+    history.pushState({ page: "watch" }, "");
+    return;
+  }
+  if (watchView && watchView.classList.contains("active")) {
+    const backBtn = document.getElementById("yt-back-home-btn");
+    if (backBtn) backBtn.click();
+    return;
+  }
+  if ((settingsView && settingsView.classList.contains("active")) || (profileView && profileView.classList.contains("active"))) {
+    switchView("home-view", "nav-home");
+    slideNavIndicator(0);
+    return;
+  }
+  if (liveView && liveView.classList.contains("active")) {
+    openModal("end-stream-modal");
+    history.pushState({ page: "live" }, "");
+    return;
+  }
+});
+
+
 let currentSearchQuery = "";
 function gmailKey(email) {
   return String(email || "").toLowerCase().trim().replace(/[^a-z0-9]/g, "_");
@@ -37,7 +102,7 @@ function play5SecIntroThen(callback) {
     if (customVid) { customVid.pause(); customVid.classList.add("hidden"); }
     intro.classList.add("hidden");
     if (callback) callback();
-  }, 5000);
+  }, 10000);
 }
 
 function showPlayerControlsTemp() {
@@ -251,6 +316,12 @@ function fileToDataURL(file) {
 
 document.addEventListener("DOMContentLoaded", async () => {
   await initDB();
+  const savedIntroBlob = await loadIntroBlobFromDB();
+  if (savedIntroBlob) {
+    window._customIntroBlobUrl = URL.createObjectURL(savedIntroBlob);
+    const st = document.getElementById("custom-intro-status");
+    if (st) st.textContent = "Custom 10s intro active";
+  }
   updateGestureUI(false);
 
   if (currentUser && currentUser.name && currentUser.roll) {
@@ -354,10 +425,12 @@ function bindAllEvents() {
     introFileInput.addEventListener("change", (e) => {
       const f = e.target.files[0];
       if (!f) return;
-      window._customIntroBlobUrl = URL.createObjectURL(f);
-      const status = document.getElementById("custom-intro-status");
-      if (status) status.textContent = "Custom 5s intro active: " + f.name;
-      alert("Custom 5s intro animation saved for this session!");
+      saveIntroBlobToDB(f).then(() => {
+        window._customIntroBlobUrl = URL.createObjectURL(f);
+        const status = document.getElementById("custom-intro-status");
+        if (status) status.textContent = "Custom 10s intro saved: " + f.name;
+        alert("Custom 10s intro animation saved permanently!");
+      });
     });
   }
 
@@ -420,6 +493,19 @@ function bindAllEvents() {
     switchView("home-view", "nav-home");
     discoverAllLiveRoomsAndCatalog();
   });
+  
+  const navSearchBtn = document.getElementById("nav-search-btn");
+  if (navSearchBtn) {
+    navSearchBtn.addEventListener("click", () => {
+      switchView("home-view", "nav-home");
+      slideNavIndicator(1);
+      const sBox = document.getElementById("home-video-search");
+      if (sBox) { sBox.scrollIntoView({ behavior: "smooth", block: "center" }); sBox.focus(); }
+    });
+  }
+  document.getElementById("nav-home").addEventListener("click", () => slideNavIndicator(0));
+  document.getElementById("nav-profile").addEventListener("click", () => slideNavIndicator(3));
+
   document.getElementById("nav-profile").addEventListener("click", () => switchView("profile-view", "nav-profile"));
   document.getElementById("settings-btn").addEventListener("click", () => switchView("settings-view", null));
   document.getElementById("logout-btn").addEventListener("click", () => {
@@ -475,7 +561,17 @@ function bindAllEvents() {
       if (pendingAction === "UPLOAD_VIDEO") openModal("upload-modal");
       if (pendingAction === "SET_CUSTOM_INTRO") document.getElementById("custom-intro-file-input").click();
       if (pendingAction === "DELETE_VIDEO" && pendingDeleteId !== null) {
+        const targetLocal = (await getAllVideosFromDB()).find(x => x.id === pendingDeleteId);
         await deleteVideoFromDB(pendingDeleteId);
+        if (targetLocal && typeof fbGet === "function") {
+          const allFb = await fbGet("videos");
+          if (allFb && typeof allFb === "object") {
+            for (const k of Object.keys(allFb)) {
+              if (allFb[k] && allFb[k].title === targetLocal.title) await fbDelete("videos/" + k);
+            }
+          }
+        }
+        remoteVideoCatalog = remoteVideoCatalog.filter(r => !targetLocal || r.title !== targetLocal.title);
         pendingDeleteId = null;
         renderVideos(currentFilter);
       }
@@ -512,11 +608,7 @@ function bindAllEvents() {
     openCustomPicker(
       "Select Lecture Subject",
       "Choose category for this video:",
-      [
-        { value: "Mathematics", label: "Mathematics" },
-        { value: "Science", label: "Science" },
-        { value: "Live Replay", label: "Live Replay" }
-      ],
+      ALL_SUBJECTS.map(s => ({ value: s, label: s })),
       uploadSubjectVal,
       (val, label) => {
         uploadSubjectVal = val;
@@ -1087,6 +1179,7 @@ function enterMainApp() {
 }
 
 function switchView(viewId, navId) {
+  if (viewId !== "home-view") { try { history.pushState({ view: viewId }, ""); } catch (_) {} }
   document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
   document.getElementById(viewId).classList.add("active");
   document.querySelectorAll(".nav-item").forEach(n => n.classList.remove("active"));
@@ -1553,6 +1646,11 @@ async function openRecordedVideoInYouTubeView(videoObj, allVideos) {
   if (videoObj.thumb) recVid.poster = videoObj.thumb;
 
   recVid.addEventListener("loadedmetadata", () => {
+    const h = recVid.videoHeight || 0;
+    const realQ = h >= 1000 ? "1080p" : (h >= 700 ? "720p" : (h >= 460 ? "480p" : (h > 0 ? "360p" : "Auto")));
+    currentQualityVal = realQ;
+    const qBtn = document.getElementById("yt-quality-btn");
+    if (qBtn) qBtn.textContent = realQ + " (Source) ▾";
     if (recVid.duration === Infinity || isNaN(recVid.duration)) {
       recVid.currentTime = 1e101;
       recVid.ontimeupdate = function() {
@@ -3002,6 +3100,7 @@ function createVideoCardElement(v, allVideos) {
   card.innerHTML = `
     <div class="thumb-box">
       ${thumbHtml}
+      ${v.duration ? `<span class="vid-duration-badge">${formatTime(v.duration)}</span>` : ""}
       <div class="play-badge-overlay">
         <div class="play-circle-svg">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
@@ -3039,7 +3138,7 @@ function createVideoCardElement(v, allVideos) {
 
 async function renderVideos(filter) {
   const container = document.getElementById("video-list");
-  const localVideos = await getAllVideosFromDB();
+  const localVideos = (await getAllVideosFromDB()).filter(v => !v.isIntro && v.id !== 999999);
 
   const merged = [...localVideos];
   remoteVideoCatalog.forEach(rem => {
