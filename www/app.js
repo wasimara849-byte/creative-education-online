@@ -3259,3 +3259,31 @@ async function renderVideos(filter) {
   if (qBtn && v) qBtn.onclick = (e) => { e.stopPropagation(); const h = v.videoHeight || 720; const bl = h >= 1080 ? "1080p" : h >= 720 ? "720p" : h >= 480 ? "480p" : "360p"; if (typeof openCustomPicker === "function") openCustomPicker("Video Quality", "Select mode:", [{ value: "auto", label: "Auto (" + bl + ")" }, { value: "high", label: "High (" + bl + ")" }, { value: "low", label: "Low / Data Saver" }], "auto", (val, lbl) => { qBtn.textContent = lbl + " ▾"; v.preload = val === "low" ? "none" : "auto"; }); };
   window.addEventListener("popstate", () => { if (c && c.classList.contains("is-fullscreen")) { c.classList.remove("is-fullscreen"); if (typeof setNativeLandscape === "function") setNativeLandscape(false); history.pushState(null, "", location.href); return; } const wv = document.getElementById("yt-watch-view"); if (wv && wv.classList.contains("active") && bBtn) { bBtn.click(); history.pushState(null, "", location.href); } });
 })();
+(function masterInit() {
+  const c = document.getElementById("yt-player-container");
+  const v = document.getElementById("yt-recorded-video");
+  const aBtn = document.getElementById("yt-aspect-btn");
+  const fBtn = document.getElementById("yt-fullscreen-btn") || document.querySelector("[id*='fullscreen']");
+  const qBtn = document.getElementById("yt-quality-btn");
+  const bBtn = document.getElementById("yt-back-home-btn");
+  const modes = [
+    { cls: "", fill: false, label: "16:9 Fit ▾" },
+    { cls: "", fill: true, label: "16:9 Fill ▾" },
+    { cls: "ratio-1-1", fill: false, label: "1:1 Square ▾" },
+    { cls: "ratio-1-1", fill: true, label: "1:1 Fill ▾" }
+  ];
+  let idx = 0;
+  if (aBtn && c) aBtn.onclick = (e) => { e.stopPropagation(); idx = (idx + 1) % modes.length; const m = modes[idx]; c.classList.remove("ratio-1-1", "ratio-fill"); if (m.cls) c.classList.add(m.cls); if (m.fill) c.classList.add("ratio-fill"); aBtn.textContent = m.label; };
+  if (fBtn && c) fBtn.onclick = async (e) => { e.stopPropagation(); const en = !c.classList.contains("is-fullscreen"); c.classList.toggle("is-fullscreen", en); try { if (en && c.requestFullscreen) await c.requestFullscreen(); else if (!en && document.fullscreenElement && document.exitFullscreen) await document.exitFullscreen(); } catch (_) {} if (typeof setNativeLandscape === "function") setNativeLandscape(en); };
+  if (qBtn && v) qBtn.onclick = (e) => { e.stopPropagation(); const h = v.videoHeight || 720; const res = h >= 1080 ? "1080p" : h >= 720 ? "720p" : h >= 480 ? "480p" : "360p"; if (typeof openCustomPicker === "function") openCustomPicker("Video Quality", "Select mode:", [{ value: "auto", label: "Auto (" + res + ")" }, { value: "high", label: "High (" + res + ")" }, { value: "480p", label: "Medium (480p)" }, { value: "saver", label: "Data Saver" }], "auto", (val, lbl) => { qBtn.textContent = lbl + " ▾"; v.preload = val === "saver" ? "none" : "auto"; }); };
+  const handleBack = () => {
+    if (c && c.classList.contains("is-fullscreen")) { c.classList.remove("is-fullscreen"); if (typeof setNativeLandscape === "function") setNativeLandscape(false); return true; }
+    const wv = document.getElementById("yt-watch-view");
+    if (wv && wv.classList.contains("active") && bBtn) { bBtn.click(); return true; }
+    const sv = document.getElementById("settings-view"), pv = document.getElementById("profile-view");
+    if ((sv && sv.classList.contains("active")) || (pv && pv.classList.contains("active"))) { if (typeof switchView === "function") switchView("home-view", "nav-home"); if (typeof slideNavIndicator === "function") slideNavIndicator(0); return true; }
+    return false;
+  };
+  document.addEventListener("backbutton", (e) => { if (handleBack()) e.preventDefault(); }, false);
+  if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App) { window.Capacitor.Plugins.App.removeAllListeners().catch(() => {}); window.Capacitor.Plugins.App.addListener("backButton", () => { if (!handleBack()) window.Capacitor.Plugins.App.exitApp(); }); }
+})();
